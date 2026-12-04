@@ -1534,6 +1534,33 @@ namespace GatherChill.Scheduler.Tasks
 
         #region Cordials
 
+        internal enum CordialVerdict
+        {
+            Eligible,
+            NoStock,
+            WouldOvercap,
+            OnCooldown, // live only, the simulator never sets this
+        }
+
+        internal static CordialVerdict EvaluateCordial(uint id, int gpGain, int count, int currentGp, int maxGp, bool preventOvercap)
+        {
+            if (count <= 0)
+                return CordialVerdict.NoStock;
+
+            // Overcap when GP after the cordial would be ABOVE max
+            if (preventOvercap && currentGp + gpGain > maxGp)
+                return CordialVerdict.WouldOvercap;
+
+            return CordialVerdict.Eligible;
+        }
+
+        // HQ ids (>= 1,000,000) only count HQ stock, NQ ids only count NQ stock
+        internal static int GetCordialCount(uint id)
+        {
+            var hq = id >= 1_000_000;
+            return Utils.GetItemCount(id, includeHq: hq, includeNq: !hq);
+        }
+
         private static unsafe bool UseCordial()
         {
             const string tag = "Gather: Cordial Check";
@@ -1556,24 +1583,26 @@ namespace GatherChill.Scheduler.Tasks
             if (currentGp > C.Cordial_Amount)
                 return false;
 
-            // Cordials share a cooldown, so if the Hi-Cordial is on cooldown none of them can be used
-            if (ActionManager.Instance()->GetActionStatus(ActionType.Item, 12669) != 0)
-                return false;
-
             var maxGp = Utils.MaxGp();
             var ordered = C.Cordial_Inverse ? Enumerable.Reverse(Cordials) : Cordials;
+            var actionManager = ActionManager.Instance();
 
             foreach (var (id, name, gpGain) in ordered)
             {
                 IceLogging.Verbose($"Checking Cordial: {name}", tag);
 
-                if (Utils.GetItemCount(id) == 0)
-                    continue;
-
-                // GP after the cordial would be ABOVE max -> it would overcap
-                if (C.Cordial_PreventOvercap && currentGp + gpGain > maxGp)
+                var verdict = EvaluateCordial(id, (int)gpGain, GetCordialCount(id), currentGp, maxGp, C.Cordial_PreventOvercap);
+                if (verdict != CordialVerdict.Eligible)
                 {
-                    IceLogging.Verbose($"Not going to be using a cordial because we'll overcap | Recovered GP: {currentGp + gpGain} | Max GP: {maxGp}", tag);
+                    IceLogging.Verbose($"Skipping {name}: {verdict} | GP: {currentGp} | Gain: {gpGain} | Max GP: {maxGp}", tag);
+                    continue;
+                }
+
+                // Per-item check using the exact ID. Status is also non-zero if the item isn't owned,
+                // which is why this can't be a single check on Hi-Cordial.
+                if (actionManager->GetActionStatus(ActionType.Item, id) != 0)
+                {
+                    IceLogging.Verbose($"Skipping {name}: on cooldown / unusable", tag);
                     continue;
                 }
 
@@ -1584,7 +1613,7 @@ namespace GatherChill.Scheduler.Tasks
             return false;
         }
 
-        private static unsafe bool TryUseCordial(uint cordialId, string name, string tag)
+        internal static unsafe bool TryUseCordial(uint cordialId, string name, string tag)
         {
             var hq = cordialId >= 1_000_000;
             var baseId = hq ? cordialId - 1_000_000 : cordialId;
@@ -1602,7 +1631,9 @@ namespace GatherChill.Scheduler.Tasks
                     if (item == null || item->ItemId != baseId)
                         continue;
 
-                    if (hq && !item->Flags.HasFlag(InventoryItem.ItemFlags.HighQuality))
+                    // The slot's quality has to match the cordial we decided on, otherwise the GP gain is wrong
+                    var slotIsHq = item->Flags.HasFlag(InventoryItem.ItemFlags.HighQuality);
+                    if (hq != slotIsHq)
                         continue;
 
                     // The cordial takes a moment to register. Returning true below while this is throttled makes the caller wait, instead of using another one.

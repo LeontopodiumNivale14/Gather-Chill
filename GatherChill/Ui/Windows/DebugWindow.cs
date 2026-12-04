@@ -37,6 +37,7 @@ internal class DebugWindow : Window
 
         ["Help: Task Info"] = () => TaskInfo.Draw(),
 
+        ["Test: Cordial Usage"] = () => CordialTesting.Draw(),
         ["Test: Gather Buffs"] = () => GatherBuffTest.Draw(),
         ["Test: Crazy Arrow"] = () => CrazyArrow.Draw(),
 

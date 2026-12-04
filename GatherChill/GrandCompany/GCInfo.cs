@@ -3,6 +3,8 @@ using ECommons.GameHelpers;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using GatherChill.GrandCompany.Addons;
 using GatherChill.Scheduler.Handlers;
+using GatherChill.Utilities;
+using GatherChill.Utilities.Tools;
 using System.Collections.Generic;
 
 namespace GatherChill.GrandCompany;
@@ -44,24 +46,44 @@ public static class GCInfo
             Ecom_Handler.CloseWindow(contentInfoDetails.Base);
     }
 
-    public static bool ReadRequests(ContentsInfoDetail detail, out string problem)
+    public static unsafe bool ReadRequest()
     {
-        var slots = detail.Provisioning(out problem);
-        if (slots == null)
+        if (!GenericHelpers.TryGetAddonMaster<ContentsInfoDetail>(out var detail) || !detail.IsAddonReady)
             return false;
 
-        var read = new Dictionary<Job, RequestInfo>();
-        foreach (var slot in slots)
+        if (!detail.TryRead(out var crafterEntries, out var gatherEntries))
         {
-            var job = (Job)(byte)((byte)Job.MIN + slot.Slot);
-            if (job is not (Job.MIN or Job.BTN))
+            IceLogging.Warning("Contents Info detail is not showing the supply/provisioning page.");
+            return false;
+        }
+
+        var read = new Dictionary<Job, RequestInfo>();
+        foreach (var crafter in crafterEntries)
+        {
+            if (crafter.ItemId == 0 || crafter.Quantity == 0)
                 continue;
 
-            read[job] = new RequestInfo
+            read[crafter.ClassJob] = new RequestInfo
             {
-                ItemId = slot.ItemId,
-                Bonus = slot.Bonus,
-                Amount = slot.Amount,
+                ItemId = crafter.ItemId,
+                Bonus = crafter.BonusSeals,
+                Amount = (int)crafter.Quantity,
+            };
+        }
+
+        foreach (var gather in gatherEntries)
+        {
+            // if (gather.ClassJob is not (Job.MIN or Job.BTN))
+                // continue;
+
+            if (gather.ItemId == 0 || gather.Quantity == 0)
+                continue;
+
+            read[gather.ClassJob] = new RequestInfo
+            {
+                ItemId = gather.ItemId,
+                Bonus = gather.BonusSeals,
+                Amount = (int)gather.Quantity,
             };
         }
 

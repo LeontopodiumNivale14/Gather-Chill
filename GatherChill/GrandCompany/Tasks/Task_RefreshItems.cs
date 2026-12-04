@@ -118,24 +118,29 @@ namespace GatherChill.GrandCompany.Tasks
 
             if (GenericHelpers.TryGetAddonMaster<ContentsInfoDetail>(out var contentsInfoDetail) && contentsInfoDetail.IsAddonReady)
             {
-                var gatherList = contentsInfoDetail.Provisioning(out var _);
-
-                IceLogging.Verbose("Provisional/Gathering List was available! Updating the list", tag);
-                GCInfo.RequestedItems = new();
-
-                foreach (var type in gatherList)
+                if (contentsInfoDetail.TryRead(out _, out var gatherList))
                 {
-                    var jobInfo = Gather_Util.Job_IconIds.Where(x => x.Value.SecondardaryId == type.IconId).ToList();
-                    if (jobInfo != null)
+                    IceLogging.Verbose("Provisional/Gathering List was available! Updating the list", tag);
+                    GCInfo.RequestedItems = new();
+
+                    foreach (var type in gatherList)
                     {
-                        IceLogging.Verbose($"Adding: {jobInfo[0].Key} to the list of entries", tag);
-                        GCInfo.RequestedItems.Add(jobInfo[0].Key, new()
+                        var jobInfo = Gather_Util.Job_IconIds.Where(x => x.Value.SecondardaryId == type.RowKey).ToList();
+                        if (jobInfo != null)
                         {
-                            ItemId = type.ItemId,
-                            Amount = type.Amount,
-                            Bonus = type.Bonus,
-                        });
+                            IceLogging.Verbose($"Adding: {jobInfo[0].Key} to the list of entries", tag);
+                            GCInfo.RequestedItems.Add(jobInfo[0].Key, new()
+                            {
+                                ItemId = type.ItemId,
+                                Amount = (int)type.Quantity,
+                                Bonus = type.BonusSeals,
+                            });
+                        }
                     }
+                }
+                else
+                {
+                    return false;
                 }
             }
 

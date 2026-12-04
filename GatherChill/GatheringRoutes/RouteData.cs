@@ -1,6 +1,7 @@
 ﻿using ECommons.ExcelServices;
 using GatherChill.Enums;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace GatherChill.GatheringInfo
 {
@@ -38,19 +39,67 @@ namespace GatherChill.GatheringInfo
         /// </summary>
         public int LevelRequirement { get; set; }
         /// <summary>
-        /// List of all the nodeIds that are contains in this route
+        /// Ordered list of the nodeIds this route visits.<br></br>
+        /// The actual node data lives in the territory file (see TerritoryNodes)
         /// </summary>
         public List<uint> NodeIds { get; set; } = new();
         /// <summary>
-        /// Node Groups/Node Position info. This contains the exact info of all the different nodes
+        /// LEGACY: only here so old route files can be read and migrated. 
+        /// Null after migration -> not written back out. Delete once everything is migrated.
         /// </summary>
-        public List<GatheringNode> NodeInfo { get; set; } = new();
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<GatheringNode>? NodeInfo { get; set; }
         public bool RequiresFlying { get; set; } = false;
         public int GroupCount { get; set; } = 3;
         public string Author { get; set; }
         public string LastUpdated { get; set; }
         public bool TimedNode { get; set; } = false;
         public uint AetheryteId { get; set; } = 0;
+    }
+
+    /// <summary>
+    /// One file per territory. Shared by every route in that zone.
+    /// </summary>
+    public class TerritoryNodes
+    {
+        public uint TerritoryId { get; set; }
+        /// <summary>
+        /// Just so the file is readable by humans
+        /// </summary>
+        public string ZoneName { get; set; } = string.Empty;
+        /// <summary>
+        /// Only used to pick the folder when saving
+        /// </summary>
+        public ExpansionIds ExpansionId { get; set; } = ExpansionIds.Unk;
+        public List<GatheringNode> Nodes { get; set; } = new();
+
+        private Dictionary<uint, GatheringNode>? _index;
+
+        [JsonIgnore]
+        public Dictionary<uint, GatheringNode> Index => _index ??= BuildIndex();
+
+        private Dictionary<uint, GatheringNode> BuildIndex()
+        {
+            var index = new Dictionary<uint, GatheringNode>();
+            foreach (var node in Nodes)
+                index.TryAdd(node.NodeId, node); // first one wins if a file has duplicates
+            return index;
+        }
+
+        public GatheringNode GetOrAdd(uint nodeId, out bool created)
+        {
+            if (Index.TryGetValue(nodeId, out var existing))
+            {
+                created = false;
+                return existing;
+            }
+
+            var node = new GatheringNode { NodeId = nodeId };
+            Nodes.Add(node);
+            Index[nodeId] = node;
+            created = true;
+            return node;
+        }
     }
 
     public class GatheringNode

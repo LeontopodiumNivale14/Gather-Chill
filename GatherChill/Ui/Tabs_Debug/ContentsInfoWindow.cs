@@ -3,6 +3,7 @@ using ECommons.ExcelServices;
 using GatherChill.GrandCompany;
 using GatherChill.GrandCompany.Addons;
 using GatherChill.GrandCompany.Tasks;
+using GatherChill.Utilities;
 using GatherChill.Utilities.Tools;
 
 namespace GatherChill.Ui.Tabs_Debug
@@ -51,7 +52,13 @@ namespace GatherChill.Ui.Tabs_Debug
                 return;
             }
 
-            ImGui.Text($"AtkValuesCount: {detail.Addon->AtkValuesCount}   Crafter count: {detail.CrafterSupplyCount}   Provision count: {detail.ProvisionMissionCount}");
+            if (ImGui.Button("Push Log Addon Dump"))
+            {
+                GCInfo.ReadRequest();
+            }
+
+
+            ImGui.Text($"AtkValuesCount: {detail.Addon->AtkValuesCount}");
 
             DrawCrafters(detail);
             ImGui.Separator();
@@ -106,10 +113,9 @@ namespace GatherChill.Ui.Tabs_Debug
         {
             ImGui.Text("Crafters");
 
-            var slots = detail.Crafting(out var problem);
-            if (slots == null)
+            if (!detail.TryRead(out var crafters, out _))
             {
-                ImGui.TextColored(Changed, problem);
+                ImGui.Text("No Crafter Missions Readable");
                 return;
             }
 
@@ -127,16 +133,16 @@ namespace GatherChill.Ui.Tabs_Debug
             ImGui.TableHeadersRow();
 
             var items = ExcelHelper.Sheet_Item;
-            foreach (var slot in slots)
+            foreach (var slot in crafters)
             {
-                var name = slot.ItemId <= 0 ? "-" : items.TryGetRow((uint)slot.ItemId, out var item) ? item.Name.ExtractText() : "Unknown item";
+                var name = items.TryGetRow(slot.ItemId, out var item) ? item.Name.ExtractText() : "Unknown item";
 
                 ImGui.TableNextRow();
                 ImGui.TableSetColumnIndex(0);
-                ImGui.Text($"{slot.Slot}");
+                ImGui.Text($"{slot.RowKey}");
 
                 ImGui.TableNextColumn();
-                ImGui.Text($"{(Job)(byte)(FirstCrafter + (uint)slot.Slot)}");
+                ImGui.Text($"{slot.ClassJob}");
 
                 ImGui.TableNextColumn();
                 ImGui.Text($"{slot.ItemId}");
@@ -145,13 +151,13 @@ namespace GatherChill.Ui.Tabs_Debug
                 ImGui.Text(name);
 
                 ImGui.TableNextColumn();
-                ImGui.Text($"{slot.IconId}");
+                ImGui.Text($"{slot.RowKey}");
 
                 ImGui.TableNextColumn();
-                ImGui.Text($"{slot.Amount:N0}");
+                ImGui.Text($"{slot.Quantity:N0}");
 
                 ImGui.TableNextColumn();
-                ImGui.Text($"{slot.Bonus}");
+                ImGui.Text($"{slot.BonusSeals}");
             }
         }
 
@@ -159,10 +165,9 @@ namespace GatherChill.Ui.Tabs_Debug
         {
             ImGui.Text("Provisioning");
 
-            var slots = detail.Provisioning(out var problem);
-            if (slots == null)
+            if (!detail.TryRead(out _, out var provisional))
             {
-                ImGui.TextColored(Changed, problem);
+                ImGui.Text("No Provisional Missions Readable");
                 return;
             }
 
@@ -180,16 +185,16 @@ namespace GatherChill.Ui.Tabs_Debug
             ImGui.TableHeadersRow();
 
             var items = ExcelHelper.Sheet_Item;
-            foreach (var slot in slots)
+            foreach (var slot in provisional)
             {
                 var name = items.TryGetRow(slot.ItemId, out var item) ? item.Name.ExtractText() : "Unknown item";
 
                 ImGui.TableNextRow();
                 ImGui.TableSetColumnIndex(0);
-                ImGui.Text($"{slot.Slot}");
+                ImGui.Text($"{slot.RowKey}");
 
                 ImGui.TableNextColumn();
-                ImGui.Text($"{(Job)(byte)((byte)Job.MIN + slot.Slot)}");
+                ImGui.Text($"{slot.ClassJob}");
 
                 ImGui.TableNextColumn();
                 ImGui.Text($"{slot.ItemId}");
@@ -198,13 +203,13 @@ namespace GatherChill.Ui.Tabs_Debug
                 ImGui.Text(name);
 
                 ImGui.TableNextColumn();
-                ImGui.Text($"{slot.IconId}");
+                ImGui.Text($"{slot.RowKey}");
 
                 ImGui.TableNextColumn();
-                ImGui.Text($"{slot.Amount:N0}");
+                ImGui.Text($"{slot.Quantity:N0}");
 
                 ImGui.TableNextColumn();
-                ImGui.Text($"{slot.Bonus}");
+                ImGui.Text($"{slot.BonusSeals}");
             }
         }
     }
