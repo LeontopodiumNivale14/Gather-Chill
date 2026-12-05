@@ -227,8 +227,8 @@ internal class RouteInfo
             var route = row.RouteInfo;
             if (route == null)
                 return "N/A";
-            else
-                return route.ZoneName;
+
+            return route.ZoneName;
         }
 
         public override void DrawColumn(RouteItem row)
@@ -242,21 +242,21 @@ internal class RouteInfo
                     ImGui.SetTooltip($"No territory info found for RouteId {row.RouteId}");
                 return;
             }
-            else
-            {
-                ImGui.Button($"{route.ZoneName}");
-                if (ImGui.IsItemHovered())
-                {
-                    ImGui.BeginTooltip();
 
-                    ImGui.Text($"Node Count: {route.NodeIds.Count():N0}");
-                    ImGui.Text($"Locations Mapped: {route.NodeInfo.Count():N0}");
-                    var maxGroupId = route.NodeInfo.Count > 0 ? route.NodeInfo.Max(x => x.GroupId) : 0;
-                    ImGui.Text($"Max Group Id: {maxGroupId}");
+            ImGui.Button($"{route.ZoneName}");
+            if (!ImGui.IsItemHovered())
+                return;
 
-                    ImGui.EndTooltip();
-                }
-            }
+            var nodes = P.routeEditor.GetNodes(route);
+            var maxGroupId = nodes.Count > 0 ? nodes.Max(x => x.GroupId) : 0;
+
+            ImGui.BeginTooltip();
+
+            ImGui.Text($"Node Count: {route.NodeIds.Count:N0}");
+            ImGui.Text($"Locations Mapped: {nodes.Count:N0}");
+            ImGui.Text($"Max Group Id: {maxGroupId}");
+
+            ImGui.EndTooltip();
         }
     }
     public sealed class ItemInfo : ColumnString<RouteItem>

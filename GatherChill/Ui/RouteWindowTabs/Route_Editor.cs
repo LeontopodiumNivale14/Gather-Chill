@@ -33,10 +33,7 @@ namespace GatherChill.Ui.RouteWindowTabs
             if (selectedRoute != SelectedRoute && C.SaveOnRouteChange)
             {
                 if (P.routeEditor.Routes.TryGetValue(SelectedRoute, out var routeInfo))
-                {
-                    P.routeEditor.SaveRoute(routeInfo, C.SaveLocation);
-                    LastSavedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-                }
+                    SaveRouteAndNodes(routeInfo);
             }
             SelectedRoute = selectedRoute;
         }
@@ -44,10 +41,14 @@ namespace GatherChill.Ui.RouteWindowTabs
         public static void SavePreviousRoute()
         {
             if (P.routeEditor.Routes.TryGetValue(SelectedRoute, out var routeInfo))
-            {
-                LastSavedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-                P.routeEditor.SaveRoute(routeInfo, C.SaveLocation);
-            }
+                SaveRouteAndNodes(routeInfo);
+        }
+
+        private static void SaveRouteAndNodes(GatheringRoute routeInfo)
+        {
+            P.routeEditor.SaveRoute(routeInfo, C.SaveLocation);
+            P.routeEditor.SaveTerritoryForRoute(routeInfo, C.NodeSaveLocation);
+            LastSavedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
         }
 
         public static void Draw()
@@ -383,6 +384,8 @@ namespace GatherChill.Ui.RouteWindowTabs
 
         private static unsafe void NodeDetails(GatheringRoute routeInfo)
         {
+            var nodes = P.routeEditor.GetNodes(routeInfo);
+
             if (ImGui.BeginTable("Node Details", 2, ImGuiTableFlags.Borders | ImGuiTableFlags.SizingFixedFit))
             {
                 ImGui.TableSetupColumn("Selectors");
@@ -422,7 +425,7 @@ namespace GatherChill.Ui.RouteWindowTabs
                     {
                         if (ImGui.Button("-Group"))
                         {
-                            foreach (var node in routeInfo.NodeInfo.Where(n => n.GroupId == routeInfo.GroupCount - 1))
+                            foreach (var node in nodes.Where(n => n.GroupId == routeInfo.GroupCount - 1))
                                 node.GroupId = routeInfo.GroupCount - 2;
                             routeInfo.GroupCount--;
                         }
@@ -442,15 +445,15 @@ namespace GatherChill.Ui.RouteWindowTabs
                     ImGui.TableHeadersRow();
 
                     // Validate selectedNodeId — fall back to first if missing
-                    if (selectedNodeId == 0 || routeInfo.NodeInfo.All(x => x.NodeId != selectedNodeId))
+                    if (selectedNodeId == 0 || nodes.All(x => x.NodeId != selectedNodeId))
                     {
-                        var first = routeInfo.NodeInfo.FirstOrDefault();
+                        var first = nodes.FirstOrDefault();
                         selectedNodeId = first?.NodeId ?? 0;
                         selectedLocationIndex = 0;
                     }
 
                     // Group the nodes by GroupId first so we know the position within each group
-                    var groupedNodes = Enumerable.Range(0, routeInfo.GroupCount).Select(gId => (gId, nodes: routeInfo.NodeInfo.Where(n => n.GroupId == gId).ToList()));
+                    var groupedNodes = Enumerable.Range(0, routeInfo.GroupCount).Select(gId => (gId, nodes: nodes.Where(n => n.GroupId == gId).ToList()));
 
                     foreach (var (groupId, locationsList) in groupedNodes)
                     {
@@ -468,9 +471,9 @@ namespace GatherChill.Ui.RouteWindowTabs
                                 var payload = ImGui.AcceptDragDropPayload("GATHERING_NODE");
                                 if (payload.DataSize > 0 && _draggedNodeId != 0)
                                 {
-                                    var node = routeInfo.NodeInfo.FirstOrDefault(n => n.NodeId == _draggedNodeId);
+                                    var node = nodes.FirstOrDefault(n => n.NodeId == _draggedNodeId);
                                     if (node != null)
-                                        node.GroupId = groupId;  // was group.Key
+                                        node.GroupId = groupId;
                                     _draggedNodeId = 0;
                                 }
                             }
@@ -516,30 +519,30 @@ namespace GatherChill.Ui.RouteWindowTabs
                                 ImGui.EndDragDropSource();
                             }
 
-                            // After the node button, before TableNextColumn
+                            // Order is a route thing, so these swap entries in routeInfo.NodeIds
                             ImGui.SameLine();
                             if (ImGui.ArrowButton("##up", ImGuiDir.Up))
                             {
-                                var idx = routeInfo.NodeInfo.IndexOf(nodeGroup);
+                                var idx = nodes.IndexOf(nodeGroup);
                                 // Find the previous node in the same group
                                 var prevIdx = idx - 1;
-                                while (prevIdx >= 0 && routeInfo.NodeInfo[prevIdx].GroupId != nodeGroup.GroupId)
+                                while (prevIdx >= 0 && nodes[prevIdx].GroupId != nodeGroup.GroupId)
                                     prevIdx--;
 
                                 if (prevIdx >= 0)
-                                    (routeInfo.NodeInfo[prevIdx], routeInfo.NodeInfo[idx]) = (routeInfo.NodeInfo[idx], routeInfo.NodeInfo[prevIdx]);
+                                    SwapNodeOrder(routeInfo, nodes[prevIdx].NodeId, nodeGroup.NodeId);
                             }
                             ImGui.SameLine();
                             if (ImGui.ArrowButton("##down", ImGuiDir.Down))
                             {
-                                var idx = routeInfo.NodeInfo.IndexOf(nodeGroup);
+                                var idx = nodes.IndexOf(nodeGroup);
                                 // Find the next node in the same group
                                 var nextIdx = idx + 1;
-                                while (nextIdx < routeInfo.NodeInfo.Count && routeInfo.NodeInfo[nextIdx].GroupId != nodeGroup.GroupId)
+                                while (nextIdx < nodes.Count && nodes[nextIdx].GroupId != nodeGroup.GroupId)
                                     nextIdx++;
 
-                                if (nextIdx < routeInfo.NodeInfo.Count)
-                                    (routeInfo.NodeInfo[nextIdx], routeInfo.NodeInfo[idx]) = (routeInfo.NodeInfo[idx], routeInfo.NodeInfo[nextIdx]);
+                                if (nextIdx < nodes.Count)
+                                    SwapNodeOrder(routeInfo, nodes[nextIdx].NodeId, nodeGroup.NodeId);
                             }
 
                             ImGui.TableNextColumn();
@@ -564,22 +567,20 @@ namespace GatherChill.Ui.RouteWindowTabs
                     P.navmesh.PathStop();
                 }
 
-                // Validate selectedNodeId — fall back to first if missing
-                if (routeInfo.NodeInfo.Count == 0)
+                if (nodes.Count == 0)
                 {
                     ImGui.TextDisabled("No nodes added yet.");
                     ImGui.EndTable();
                     return;
                 }
 
-                if (selectedNodeId == 0 || routeInfo.NodeInfo.All(x => x.NodeId != selectedNodeId))
+                if (selectedNodeId == 0 || nodes.All(x => x.NodeId != selectedNodeId))
                 {
-                    selectedNodeId = routeInfo.NodeInfo[0].NodeId;
+                    selectedNodeId = nodes[0].NodeId;
                     selectedLocationIndex = 0;
                 }
 
-                // Single lookup — no nested foreach
-                var selectedNode = routeInfo.NodeInfo.FirstOrDefault(x => x.NodeId == selectedNodeId);
+                var selectedNode = nodes.FirstOrDefault(x => x.NodeId == selectedNodeId);
                 if (selectedNode != null)
                 {
                     // Clamp index in case locations changed
@@ -626,6 +627,13 @@ namespace GatherChill.Ui.RouteWindowTabs
                 #region Node Editor Itself
 
                 ImGui.TableNextColumn();
+                if (selectedNode == null || selectedNode.Locations.Count == 0)
+                {
+                    ImGui.TextDisabled("No locations for this node.");
+                    ImGui.EndTable();
+                    return;
+                }
+
                 var editorNode = selectedNode.Locations[selectedLocationIndex];
                 if (editorNode != null)
                 {
@@ -901,6 +909,15 @@ namespace GatherChill.Ui.RouteWindowTabs
 
                 ImGui.EndTable();
             }
+        }
+        private static void SwapNodeOrder(GatheringRoute route, uint nodeA, uint nodeB)
+        {
+            var idxA = route.NodeIds.IndexOf(nodeA);
+            var idxB = route.NodeIds.IndexOf(nodeB);
+            if (idxA < 0 || idxB < 0)
+                return;
+
+            (route.NodeIds[idxA], route.NodeIds[idxB]) = (route.NodeIds[idxB], route.NodeIds[idxA]);
         }
 
         private static async Task GenerateFanForNode(NodeLocation route)

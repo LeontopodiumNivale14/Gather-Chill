@@ -247,13 +247,25 @@ namespace GatherChill.GatheringInfo
             var dir = Path.Combine(outputDirectory, expansionFolder);
             Directory.CreateDirectory(dir);
 
-            var filePath = Path.Combine(dir, $"node_{territory.TerritoryId}.json");
+            var filePath = Path.Combine(dir, $"{territory.TerritoryId} - {SanitizeName(territory.ZoneName ?? "Unknown")}.json");
             File.WriteAllText(filePath, JsonSerializer.Serialize(territory, _writeOptions));
 
             Territories[territory.TerritoryId] = territory;
             _dirtyTerritories.Remove(territory.TerritoryId);
             PluginLog.Information($"Saved territory {territory.TerritoryId} ({territory.Nodes.Count} nodes) -> {filePath}");
             return true;
+        }
+
+        /// <summary>
+        /// Saves the territory file the route's nodes live in.<br></br>
+        /// Editing a fan/group/location mutates the shared territory, so it needs saving alongside the route.
+        /// </summary>
+        public void SaveTerritoryForRoute(GatheringRoute route, string nodesDirectory)
+        {
+            if (!Territories.TryGetValue(route.TerritoryId, out var territory))
+                return;
+
+            SaveTerritory(territory, nodesDirectory);
         }
 
         public void SaveAllTerritories(string outputDirectory)

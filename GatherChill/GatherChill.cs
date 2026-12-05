@@ -71,6 +71,7 @@ public sealed class GatherChill : IDalamudPlugin
 
         routeEditor = new();
         routeEditor.LoadAllRoutes();
+        routeEditor.LoadAllNodes();
         if (C.LoadExternalRoutes)
             routeEditor.LoadRoutesFromDirectory(C.SaveLocation);
 

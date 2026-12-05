@@ -21,6 +21,7 @@
 
 	<ItemGroup>
 		<EmbeddedResource Include="GatheringRoutes\Routes\**\*.json" />
+		<EmbeddedResource Include="GatheringRoutes\Nodes\**\*.json" />
 		<EmbeddedResource Include="Resources\*.png" />
 	</ItemGroup>
 

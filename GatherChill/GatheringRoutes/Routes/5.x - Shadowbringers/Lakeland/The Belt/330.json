@@ -9,39 +9,6 @@
   "nodeIds": [
     31443
   ],
-  "nodeInfo": [
-    {
-      "groupId": 0,
-      "nodeId": 31443,
-      "locations": [
-        {
-          "position": {
-            "x": 487.0385,
-            "y": 13.67042,
-            "z": 132.4976
-          },
-          "requiresFlying": true,
-          "flight_FanInfo": {
-            "fan_StartAngle": 211,
-            "fan_EndAngle": 293,
-            "fan_DistanceMin": 2.2,
-            "fan_DistanceMax": 4,
-            "fan_Height": 0
-          },
-          "gathering_FanInfo": {
-            "fan_StartAngle": 211,
-            "fan_EndAngle": 293,
-            "fan_DistanceMin": 1,
-            "fan_DistanceMax": 2,
-            "fan_Height": 0
-          },
-          "useSpecificWalkingSpots": false,
-          "walkablePositions": []
-        }
-      ],
-      "blacklistNode": []
-    }
-  ],
   "requiresFlying": true,
   "groupCount": 1,
   "author": "Ice",

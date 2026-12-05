@@ -74,7 +74,7 @@ namespace GatherChill.Ui.RouteWindowTabs
             ImGui.SameLine();
             if (ImGui.Button("Test Route Updator"))
             {
-                P.routeEditor.MigrateNodesOutOfRoutes(ExportPath_Nodes, C.SaveLocation, _TestExport);
+                P.routeEditor.MigrateNodesOutOfRoutes(C.NodeSaveLocation, C.SaveLocation, _TestExport);
             }
 
             fileDialogManager.Draw();
