@@ -198,6 +198,35 @@ public static partial class Utils
             IceLogging.Verbose($"Hewwo. We have gotten thiws faw, which means thawt the geawset fow {job.ToString()} doesn't exist. Pwease make owne", tag);
         return;
     }
+    public unsafe static int GetGearsetId(Job job)
+    {
+        var gearsets = RaptureGearsetModule.Instance();
+        foreach (ref var gs in gearsets->Entries)
+        {
+            if (!RaptureGearsetModule.Instance()->IsValidGearset(gs.Id)) continue;
+            if ((Job)gs.ClassJob == job)
+            {
+                if (gs.Flags.HasFlag(RaptureGearsetModule.GearsetFlag.MainHandMissing))
+                {
+                    if (GenericHelpers.TryGetAddonMaster<SelectYesno>("SelectYesno", out var select) && select.IsAddonReady)
+                    {
+                        select.Yes();
+                    }
+                    else
+                    {
+                        gearsets->EquipGearset(gs.Id);
+                    }
+                }
+
+                var result = gearsets->EquipGearset(gs.Id);
+                return result;
+            }
+        }
+
+        return -1;
+    }
+
+
     public static unsafe void TaskEquipItem(uint itemId)
     {
         string tag = "Task: Equip Item";

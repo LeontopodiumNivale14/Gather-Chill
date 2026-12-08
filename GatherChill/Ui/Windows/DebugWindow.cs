@@ -40,6 +40,7 @@ internal class DebugWindow : Window
         ["Test: Cordial Usage"] = () => CordialTesting.Draw(),
         ["Test: Gather Buffs"] = () => GatherBuffTest.Draw(),
         ["Test: Crazy Arrow"] = () => CrazyArrow.Draw(),
+        ["Test: Manual Gather"] = () => ManualGather_Debug.Draw(),
 
         ["Editor: Reduction Items"] = () => ReductionEditor.Draw(),
         ["Editor: Aethernet"] = () => AethernetEditor.Draw(),

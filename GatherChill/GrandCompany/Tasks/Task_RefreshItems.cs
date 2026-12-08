@@ -13,7 +13,7 @@ namespace GatherChill.GrandCompany.Tasks
         public static void Enqueue()
         {
             IceLogging.Verbose("Queueing GC Supply Refresh");
-            P.TaskManager.EnqueueMulti
+            P.taskManager.EnqueueMulti
                 (
                     new(() => CloseInitialWindow(), "Making sure no timer windows are visible"),
                     new(() => OpenTimerWindow(), "Opening timer window"),

@@ -1,7 +1,9 @@
 ﻿using Dalamud.Interface.Colors;
 using Dalamud.Interface.Textures.TextureWraps;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using GatherChill.Scheduler;
+using System.Collections.Generic;
 
 namespace GatherChill.Gui
 {
@@ -497,5 +499,179 @@ namespace GatherChill.Gui
             var center = new Vector2(pos.X + radius, pos.Y + slotHeight * 0.5f);
             drawList.AddCircleFilled(center, radius, ImGui.GetColorU32(dotColor), 0);
         }
+
+        private static readonly Vector4 Gold = new(1.0f, 0.78f, 0.2f, 1.0f);
+
+        /// <summary>
+        /// Segmented button bar built from an enum. One button per enum value.
+        /// Returns true on the frame the selection changes.
+        /// </summary>
+        /// <param name="labelSelector">Optional custom label per value. Defaults to the enum name.</param>
+        /// <param name="itemPadding">Horizontal padding on each side of an item's label (unscaled).</param>
+        /// <param name="itemSpacing">Gap between items (unscaled). 0 keeps them flush.</param>
+        public static bool SegmentedControl<T>(
+            string id,
+            ref T selected,
+            Func<T, string>? labelSelector = null,
+            float itemPadding = 18f,
+            float itemSpacing = 0f)
+            where T : struct, Enum
+        {
+            var values = Enum.GetValues<T>();
+            if (values.Length == 0)
+                return false;
+
+            var scale = ImGuiHelpers.GlobalScale;
+            var style = ImGui.GetStyle();
+            var drawList = ImGui.GetWindowDrawList();
+            var comparer = EqualityComparer<T>.Default;
+
+            var padding = itemPadding * scale;
+            var spacing = itemSpacing * scale;
+            var rounding = style.FrameRounding;
+            var height = ImGui.GetFrameHeight();
+
+            // Colors: ice-blue when the ice theme is on, gold otherwise
+            var useIce = C.UseIceTheme;
+            var barColor = ImGui.GetColorU32(useIce ? Theme_Colors.FrameBg : style.Colors[(int)ImGuiCol.FrameBg]);
+            var accent = useIce ? Theme_Colors.IceBlue : Gold;
+            var borderColor = ImGui.GetColorU32(accent);
+            var selectedFill = ImGui.GetColorU32(useIce ? Theme_Colors.TranslucentIce : WithAlpha(accent, 0.20f));
+            var hoverFill = ImGui.GetColorU32(useIce ? WithAlpha(Theme_Colors.TranslucentIce, 0.08f) : WithAlpha(accent, 0.10f));
+            var textColor = ImGui.GetColorU32(useIce ? Theme_Colors.FrostWhite : style.Colors[(int)ImGuiCol.Text]);
+            var dimTextColor = ImGui.GetColorU32(useIce ? WithAlpha(Theme_Colors.FrostWhite, 0.65f) : style.Colors[(int)ImGuiCol.TextDisabled]);
+
+            // Measure everything up front so the background can be drawn first
+            var labels = new string[values.Length];
+            var textSizes = new Vector2[values.Length];
+            var itemWidths = new float[values.Length];
+            var totalWidth = spacing * (values.Length - 1);
+            for (var i = 0; i < values.Length; i++)
+            {
+                labels[i] = labelSelector?.Invoke(values[i]) ?? values[i].ToString();
+                textSizes[i] = ImGui.CalcTextSize(labels[i]);
+                itemWidths[i] = textSizes[i].X + padding * 2f;
+                totalWidth += itemWidths[i];
+            }
+
+            var origin = ImGui.GetCursorScreenPos();
+            drawList.AddRectFilled(origin, origin + new Vector2(totalWidth, height), barColor, rounding);
+
+            var changed = false;
+            var x = origin.X;
+
+            ImGui.PushID(id);
+            for (var i = 0; i < values.Length; i++)
+            {
+                var size = new Vector2(itemWidths[i], height);
+                var min = new Vector2(x, origin.Y);
+                var max = min + size;
+
+                ImGui.SetCursorScreenPos(min);
+                ImGui.PushID(i);
+                if (ImGui.InvisibleButton("##seg", size) && !comparer.Equals(selected, values[i]))
+                {
+                    selected = values[i];
+                    changed = true;
+                }
+                var hovered = ImGui.IsItemHovered();
+                ImGui.PopID();
+
+                var isSelected = comparer.Equals(selected, values[i]);
+                if (isSelected)
+                {
+                    drawList.AddRectFilled(min, max, selectedFill, rounding);
+                    drawList.AddRect(min, max, borderColor, rounding, ImDrawFlags.None, MathF.Max(1f, scale));
+                }
+                else if (hovered)
+                {
+                    drawList.AddRectFilled(min, max, hoverFill, rounding);
+                }
+
+                var textPos = min + (size - textSizes[i]) * 0.5f;
+                drawList.AddText(textPos, isSelected || hovered ? textColor : dimTextColor, labels[i]);
+
+                x += itemWidths[i] + spacing;
+            }
+            ImGui.PopID();
+
+            // Advance the layout cursor past the whole bar
+            ImGui.SetCursorScreenPos(origin);
+            ImGui.Dummy(new Vector2(totalWidth, height));
+
+            return changed;
+        }
+
+        /// <summary>
+        /// Pill-shaped on/off toggle. Returns true on the frame the value flips.
+        /// </summary>
+        public static bool ToggleChip(string label, ref bool value, string? tooltip = null, float itemPadding = 12f)
+        {
+            var scale = ImGuiHelpers.GlobalScale;
+            var style = ImGui.GetStyle();
+            var drawList = ImGui.GetWindowDrawList();
+
+            var height = ImGui.GetFrameHeight();
+            var rounding = height * 0.5f; // full pill
+            var textSize = ImGui.CalcTextSize(label);
+            var size = new Vector2(textSize.X + itemPadding * 2f * scale, height);
+            var min = ImGui.GetCursorScreenPos();
+            var max = min + size;
+
+            var clicked = ImGui.InvisibleButton(label, size);
+            if (clicked)
+                value = !value;
+
+            var hovered = ImGui.IsItemHovered();
+            if (hovered && tooltip is not null)
+                ImGui.SetTooltip(tooltip);
+
+            // Same palette logic as SegmentedControl: ice-blue when themed, gold otherwise
+            var useIce = C.UseIceTheme;
+            var accent = useIce ? Theme_Colors.IceBlue : Gold;
+            var baseText = useIce ? Theme_Colors.FrostWhite : style.Colors[(int)ImGuiCol.Text];
+            var thickness = MathF.Max(1f, scale);
+
+            if (value)
+            {
+                var fill = useIce ? Theme_Colors.TranslucentIce : WithAlpha(accent, 0.20f);
+                drawList.AddRectFilled(min, max, ImGui.GetColorU32(fill), rounding);
+                drawList.AddRect(min, max, ImGui.GetColorU32(accent), rounding, ImDrawFlags.None, thickness);
+                drawList.AddText(min + (size - textSize) * 0.5f, ImGui.GetColorU32(baseText), label);
+                return clicked;
+            }
+
+            // Off: faint outline so it still reads as a clickable control
+            if (hovered)
+                drawList.AddRectFilled(min, max, ImGui.GetColorU32(WithAlpha(accent, 0.08f)), rounding);
+
+            drawList.AddRect(min, max, ImGui.GetColorU32(WithAlpha(baseText, 0.25f)), rounding, ImDrawFlags.None, thickness);
+            drawList.AddText(min + (size - textSize) * 0.5f, ImGui.GetColorU32(WithAlpha(baseText, hovered ? 1f : 0.65f)), label);
+            return clicked;
+        }
+
+        /// <summary>
+        /// Bordered card with a header. Tracks its own height the same way your other windows do.
+        /// Sets its own background so nested cards don't stack the parent's translucent ChildBg.
+        /// </summary>
+        public static void SettingsGroup(string title, float width, ref float height, Action drawContent)
+        {
+            var cardBg = C.UseIceTheme ? Theme_Colors.TranslucentIce : new Vector4(1f, 1f, 1f, 0.04f);
+            using var bg = ImRaii.PushColor(ImGuiCol.ChildBg, cardBg);
+            using var child = ImRaii.Child($"##group_{title}", new Vector2(width, height), true);
+            if (!child.Success)
+                return;
+
+            Theme_Colors.HeaderText(title);
+            ImGui.Spacing();
+
+            drawContent();
+
+            height = ImGui.GetCursorPosY() + ImGui.GetStyle().WindowPadding.Y;
+        }
+
+
+        private static Vector4 WithAlpha(Vector4 c, float alpha)
+            => new(c.X, c.Y, c.Z, alpha);
     }
 }

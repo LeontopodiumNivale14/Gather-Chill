@@ -5,6 +5,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using GatherChill.GatheringInfo;
 using GatherChill.Utilities.Tools;
 using GatherChill.Utilities.Utility;
+using System.Collections.Generic;
 
 namespace GatherChill.Utilities.Traveling;
 
@@ -15,20 +16,32 @@ public static partial class TravelUtil
 
     public static void Gathering_TravelCheck(NodeLocation node)
     {
-        bool flyingRequired = node.RequiresFlying;
-        bool optionalFly = C.OptionalFly;
-        bool minFlyDistance = C.Fly_MinDistance < Player.DistanceTo(node.Position);
-
         var navtask = P.navTask;
 
-        if (flyingRequired || LastNode.flyingRequired || (optionalFly && minFlyDistance))
-            navtask.Enqueue(() => Task_FlyTo(Gather_RandomFanPosition(node, true), false, 50, true), "Locating node: Flying");
-        else if (Svc.Condition[ConditionFlag.Diving])
-            navtask.Enqueue(() => Task_SwimTo(Gather_RandomFanPosition(node, false), false, 50, true), "Locating node: Swimming");
-        else
-            navtask.Enqueue(() => Task_GroundTo(Gather_RandomFanPosition(node, false), false, 50, true), "Locating node: Ground");
+        bool canFly = !MountBlacklist;
+        bool flyingRequired = node.RequiresFlying;
+        bool optionalFly = C.OptionalFly;
+        // True when Fly_MinDistance is SMALLER than the distance to the node (we're far enough away to fly)
+        bool minFlyDistance = C.Fly_MinDistance < Player.DistanceTo(node.Position);
 
+        if (canFly && (flyingRequired || LastNode.flyingRequired || (optionalFly && minFlyDistance)))
+        {
+            navtask.Enqueue(() => Task_FlyTo(Gather_RandomFanPosition(node, true), false, 50, true), "Locating node: Flying");
+            return;
+        }
+
+        if (Svc.Condition[ConditionFlag.Diving])
+        {
+            navtask.Enqueue(() => Task_SwimTo(Gather_RandomFanPosition(node, false), false, 50, true), "Locating node: Swimming");
+            return;
+        }
+
+        navtask.Enqueue(() => Task_GroundTo(Gather_RandomFanPosition(node, false), false, 50, true), "Locating node: Ground");
     }
+
+    private static readonly List<uint> NoMountTerritories = new() { 1073 };
+    private static bool MountBlacklist => NoMountTerritories.Contains(Player.Territory.RowId);
+
     public static void Gathering_TravelToNode(NodeLocation node, uint baseId)
     {
         bool UpdateLastInfo()
@@ -49,13 +62,15 @@ public static partial class TravelUtil
             );
         }
 
-        if (node.RequiresFlying || Svc.Condition[ConditionFlag.InFlight])
+        bool canFly = !MountBlacklist;
+
+        if (canFly && (node.RequiresFlying || Svc.Condition[ConditionFlag.InFlight]))
         {
             EnqueueFly();
             return;
         }
 
-        if (LastNode.flyingRequired && LastNode.baseId != baseId)
+        if (canFly && LastNode.flyingRequired && LastNode.baseId != baseId)
         {
             EnqueueFly();
             return;
@@ -72,9 +87,9 @@ public static partial class TravelUtil
             return;
         }
 
-        // Distance on the left: "far enough to be worth flying"
+        // True when the player's distance is GREATER than or equal to Fly_MinDistance (far enough to be worth flying)
         bool farEnoughToFly = Player.DistanceTo(node.Position) >= C.Fly_MinDistance;
-        if (C.OptionalFly && farEnoughToFly)
+        if (canFly && C.OptionalFly && farEnoughToFly)
         {
             EnqueueFly();
             return;
@@ -96,7 +111,7 @@ public static partial class TravelUtil
 
         var currentDistance = Player.DistanceTo(v2Pos);
 
-        bool useMount = C.UseMount && Player.CanMount;
+        bool useMount = C.UseMount && Player.CanMount && !MountBlacklist;
         int mount_MinDistance = C.Mount_MinDistance;
         int mount_DismountDist = C.Mount_DismountDistance;
 
@@ -177,6 +192,14 @@ public static partial class TravelUtil
     }
     public static bool Task_FlyTo(Vector3 pos, bool waitForBusy = true, float distance = 2.0f, bool stayMounted = false)
     {
+        if (MountBlacklist)
+        {
+            if (P.navmesh.IsRunning())
+                P.navmesh.PathStop();
+
+            return true;
+        }
+
         bool isFlying = Svc.Condition[ConditionFlag.InFlight];
         bool mounted = Player.Mounted;
 
@@ -279,7 +302,7 @@ public static partial class TravelUtil
 
         var currentDistance = Player.DistanceTo(pos);
 
-        bool useMount = C.UseMount && Player.CanMount;
+        bool useMount = C.UseMount && Player.CanMount && !MountBlacklist;
         int mount_MinDistance = C.Mount_MinDistance;
         int mount_DismountDist = C.Mount_DismountDistance;
 

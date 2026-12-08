@@ -1,4 +1,4 @@
-using ECommons.Automation.NeoTaskManager;
+﻿using ECommons.Automation.NeoTaskManager;
 using ECommons.Configuration;
 using ECommons.GameHelpers;
 using GatherChill.ConfigFiles;
@@ -8,9 +8,13 @@ using GatherChill.IPC;
 using GatherChill.Scheduler;
 using GatherChill.Scheduler.Handlers;
 using GatherChill.Ui.Windows;
+using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Replay;
 using GatherChill.Utilities.Tools;
+using ECommons.Logging;
 using Pictomancy;
+using System.Diagnostics;
+using System.Threading.Tasks;
 
 namespace GatherChill;
 
@@ -32,13 +36,14 @@ public sealed class GatherChill : IDalamudPlugin
     internal ReplayViewerWindow replayWindow;
 
     // Taskmanager from Ecommons
-    internal TaskManager TaskManager;
+    internal TaskManager taskManager;
     internal TaskManager navTask;
 
     // Internal IPC's that I use for... well plugins. 
     internal LifestreamIPC lifestream;
     internal NavmeshIPC navmesh;
     internal PandoraIPC pandora;
+    internal StylistIPC stylist;
 
     // IPC that other plugins call into (RelicTracker, ...)
     internal GatherChillProvider ipcProvider;
@@ -54,27 +59,80 @@ public sealed class GatherChill : IDalamudPlugin
         PctService.Initialize(pi);
     }
 
+    /// <summary>
+    /// False until the route files and sheet data have finished loading in the background.<br></br>
+    /// Nothing that reads that data (Tick, windows, commands, IPC) runs before this is true.
+    /// </summary>
+    internal static bool IsReady { get; private set; }
+    private bool disposed;
+
     public void Load()
     {
         EzConfig.Migrate<Config>();
         config = EzConfig.Init<Config>();
+        // Serialize on the calling (game) thread, write the file on a background thread
+        EzConfig.UseDefaultAsyncSave = true;
         if (C.User_AutoProfile.Migrate())
             EzConfig.Save();
         C.MigrateCordials();
 
         //IPC's that are used
-        TaskManager = new(TaskConfig);
+        taskManager = new(TaskConfig);
         navTask = new(TaskConfig);
         lifestream = new();
         navmesh = new();
         pandora = new();
+        stylist = new();
 
-        routeEditor = new();
-        routeEditor.LoadAllRoutes();
-        routeEditor.LoadAllNodes();
-        if (C.LoadExternalRoutes)
-            routeEditor.LoadRoutesFromDirectory(C.SaveLocation);
+        Svc.Framework.Update += Tick;
+        Svc.PluginInterface.UiBuilder.Draw += OnDraw;
 
+        // The heavy part of startup (embedded JSON + Lumina sheets) runs off the game thread,
+        // so loading the plugin no longer freezes a frame.
+        var loadExternalRoutes = C.LoadExternalRoutes;
+        var saveLocation = C.SaveLocation;
+        var loadSavedNodes = C.LoadSavedNodes;
+        var nodeSaveLocation = C.NodeSaveLocation;
+        _ = Task.Run(() =>
+        {
+            var timer = Stopwatch.StartNew();
+
+            var loader = new GatheringRouteLoader();
+            loader.LoadAllRoutes();
+            loader.LoadAllNodes();
+            if (loadExternalRoutes)
+                loader.LoadRoutesFromDirectory(saveLocation);
+            if (loadSavedNodes)
+                loader.LoadSavedNodes(nodeSaveLocation);
+
+            ExcelHelper.Init();
+            BuildSheetInfo();
+
+            IceLogging.Info($"Background data load took {timer.ElapsedMilliseconds}ms");
+            return loader;
+        }).ContinueWith(t =>
+        {
+            if (t.IsFaulted)
+            {
+                PluginLog.Error($"GatherChill failed to load its data:\n{t.Exception}");
+                return;
+            }
+
+            // Back on the game thread for config writes, windows and IPC registration
+            Svc.Framework.RunOnFrameworkThread(() =>
+            {
+                if (disposed)
+                    return;
+
+                routeEditor = t.Result;
+                ApplySheetInfoToConfig();
+                FinishLoad();
+            });
+        });
+    }
+
+    private void FinishLoad()
+    {
         // all the windows
         windowSystem = new();
         mainWindow = new();
@@ -86,14 +144,8 @@ public sealed class GatherChill : IDalamudPlugin
         replayWindow = new();
 
         Svc.PluginInterface.UiBuilder.Draw += windowSystem.Draw;
-        Svc.PluginInterface.UiBuilder.OpenMainUi += () =>
-        {
-            mainWindow.IsOpen = true;
-        };
-        Svc.PluginInterface.UiBuilder.OpenConfigUi += () =>
-        {
-            debugWindow.IsOpen = true;
-        };
+        Svc.PluginInterface.UiBuilder.OpenMainUi += OpenMainUi;
+        Svc.PluginInterface.UiBuilder.OpenConfigUi += OpenConfigUi;
         EzCmd.Add("/gatherchill", OnCommand, """
             Open plugin interface
             /gatherchill start - Starts running list
@@ -104,21 +156,25 @@ public sealed class GatherChill : IDalamudPlugin
             """);
         EzCmd.Add("/forager", OnCommand);
         EzCmd.Add("/chill", OnCommand);
-        Svc.Framework.Update += Tick;
-        Svc.PluginInterface.UiBuilder.Draw += OnDraw;
-
-        ExcelHelper.Init();
-        UpdateSheetInfo();
 
         // After the sheets load, so CanGather / AddToGatherList know every gatherable
         ipcProvider = new();
+
+        IsReady = true;
     }
+
+    private void OpenMainUi() => mainWindow.IsOpen = true;
+    private void OpenConfigUi() => debugWindow.IsOpen = true;
 
     private void Tick(object _)
     {
+        if (!IsReady)
+            return;
+
         if (Player.Available)
         {
             SchedulerMain.Tick();
+            NodeRecorder.Tick();
         }
         Pandora_Handler.Tick();
         TextAdvancedManager.Tick();
@@ -130,7 +186,7 @@ public sealed class GatherChill : IDalamudPlugin
 
     public void OnDraw()
     {
-        if (Player.Available)
+        if (IsReady && Player.Available)
         {
             PictoManager.DrawPicto();
         }
@@ -138,10 +194,22 @@ public sealed class GatherChill : IDalamudPlugin
 
     public void Dispose()
     {
+        disposed = true;
         Safe(() => Svc.Framework.Update -= Tick);
-        Safe(() => Svc.PluginInterface.UiBuilder.Draw -= windowSystem.Draw);
         Safe(() => Svc.PluginInterface.UiBuilder.Draw -= OnDraw);
+        if (windowSystem != null)
+        {
+            Safe(() => Svc.PluginInterface.UiBuilder.Draw -= windowSystem.Draw);
+            Safe(() => Svc.PluginInterface.UiBuilder.OpenMainUi -= OpenMainUi);
+            Safe(() => Svc.PluginInterface.UiBuilder.OpenConfigUi -= OpenConfigUi);
+        }
         Safe(() => ReplayRecorder.EndSession("Plugin unloaded", sync: true));
+        // Don't lose positions the node recorder picked up since the last auto-save
+        Safe(() =>
+        {
+            if (IsReady && C.AutoSaveRecordedNodes && routeEditor.DirtyCount > 0)
+                routeEditor.SaveDirtyTerritories(C.NodeSaveLocation);
+        });
         ECommonsMain.Dispose();
         Safe(TextAdvancedManager.UnlockTA);
         Safe(YesAlreadyManager.Unlock);

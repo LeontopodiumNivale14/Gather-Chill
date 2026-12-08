@@ -12,7 +12,7 @@ namespace GatherChill.Scheduler.Tasks
     {
         public static void Enqueue()
         {
-            P.TaskManager.Enqueue(() => Travel_Task(), "Checking for teleporting necessary?");
+            P.taskManager.Enqueue(() => Travel_Task(), "Checking for teleporting necessary?");
         }
 
         private static unsafe bool Travel_Task()

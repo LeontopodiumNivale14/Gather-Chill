@@ -8,5 +8,6 @@
         Unspoiled = 1 << 1,
         Ephemeral = 1 << 2,
         Legendary = 1 << 3,
+        ManualGather = 1 << 4,
     }
 }

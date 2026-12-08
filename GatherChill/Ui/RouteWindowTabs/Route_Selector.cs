@@ -86,18 +86,7 @@ namespace GatherChill.Ui.RouteWindowTabs
                     ImGui.TableSetupColumn("Items");
                     ImGui.TableSetupColumn("Time Slots");
 
-                    // Filtering out the pre-requisites of filtering first (Expansion + ZoneID if need be)
-                    var filtered = P.routeEditor.Routes
-                        .Where(x => !Filter_Expansion || x.Value.ExpansionId == FilterExpansionId)
-                        .Where(x => !Filter_Zone || x.Value.TerritoryId == Player.Territory.RowId)
-                        .Where(x => FilterJob == 0 || x.Value.GatheringJobId == FilterJob);
-
-                    // Then sorting it via the mode (so I don't have to travel across the lands reaching far and wide >.>)
-                    IEnumerable<KeyValuePair<uint, GatheringRoute>> sortedTable = CurrentSortMode switch
-                    {
-                        RouteSortMode.BestPath => SortByBestPath(filtered),
-                        _ => filtered.OrderBy(x => x.Value.TerritoryId).ThenBy(x => x.Key),
-                    };
+                    var sortedTable = GetSortedRoutes();
 
                     foreach (var route in sortedTable)
                     {
@@ -188,6 +177,41 @@ namespace GatherChill.Ui.RouteWindowTabs
                 }
             }
             ImGui.EndChild();
+        }
+
+        // The filtered + sorted list is cached: "Best Path" is a nearest-neighbour sort, too much to redo every frame
+        private static List<KeyValuePair<uint, GatheringRoute>> _sortedCache = new();
+        private static (bool, ExpansionIds, bool, uint, Job, RouteSortMode, int) _sortedCacheKey;
+        private static long _sortedCacheTime;
+        private const long SortedCacheMs = 1000; // also picks up route edits (zone/job changes) within a second
+
+        private static List<KeyValuePair<uint, GatheringRoute>> GetSortedRoutes()
+        {
+            var routes = P.routeEditor.Routes;
+            var territory = Filter_Zone ? Player.Territory.RowId : 0;
+            var key = (Filter_Expansion, FilterExpansionId, Filter_Zone, territory, FilterJob, CurrentSortMode, routes.Count);
+            var now = Environment.TickCount64;
+
+            if (key == _sortedCacheKey && now - _sortedCacheTime < SortedCacheMs)
+                return _sortedCache;
+
+            _sortedCacheKey = key;
+            _sortedCacheTime = now;
+
+            // Filtering out the pre-requisites of filtering first (Expansion + ZoneID if need be)
+            var filtered = routes
+                .Where(x => !Filter_Expansion || x.Value.ExpansionId == FilterExpansionId)
+                .Where(x => !Filter_Zone || x.Value.TerritoryId == territory)
+                .Where(x => FilterJob == 0 || x.Value.GatheringJobId == FilterJob);
+
+            // Then sorting it via the mode (so I don't have to travel across the lands reaching far and wide >.>)
+            _sortedCache = CurrentSortMode switch
+            {
+                RouteSortMode.BestPath => SortByBestPath(filtered),
+                _ => filtered.OrderBy(x => x.Value.TerritoryId).ThenBy(x => x.Key).ToList(),
+            };
+
+            return _sortedCache;
         }
 
         private static List<KeyValuePair<uint, GatheringRoute>> SortByBestPath(IEnumerable<KeyValuePair<uint, GatheringRoute>> routes)

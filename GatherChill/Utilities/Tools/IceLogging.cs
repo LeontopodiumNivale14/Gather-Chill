@@ -202,6 +202,13 @@ internal static class IceLogging
 
         public static void Log(LogLevel level, string message, string? category = null)
         {
+            // The log list is read by the UI on the game thread, so background threads hand their entries over to it
+            if (!Svc.Framework.IsInFrameworkUpdateThread)
+            {
+                Svc.Framework.RunOnTick(() => Log(level, message, category));
+                return;
+            }
+
             var key = $"{level}|{category ?? ""}|{message}";
             var now = DateTime.Now;
 

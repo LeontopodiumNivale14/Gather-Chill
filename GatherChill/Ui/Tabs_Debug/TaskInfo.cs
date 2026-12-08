@@ -11,17 +11,17 @@ internal class TaskInfo
 {
     public static void Draw()
     {
-        ImGui.Text($"Running task: {P.TaskManager.NumQueuedTasks != 0} | Amount of queue'd task: {P.TaskManager.NumQueuedTasks}");
-        string currentTask = P.TaskManager.CurrentTask?.Name ?? "";
+        ImGui.Text($"Running task: {P.taskManager.NumQueuedTasks != 0} | Amount of queue'd task: {P.taskManager.NumQueuedTasks}");
+        string currentTask = P.taskManager.CurrentTask?.Name ?? "";
         ImGui.Text($"Current task running: {currentTask}");
         ImGui.Text($"Current State: {Gather_Helper.State}");
         ImGui.Text($"ItemId set: {Gather_Helper.GatherRoute.itemId}");
         ImGui.Text($"Current Route: {Gather_Helper.GatherRoute.routeId}");
-        ImGui.Text($"Task Count: {P.TaskManager.Tasks.Count}");
+        ImGui.Text($"Task Count: {P.taskManager.Tasks.Count}");
         ImGui.Text($"Current Free Slot Count: {Utils.GetFreeSlotCount()}");
         if (ImGui.Button("Abort Task"))
         {
-            P.TaskManager.Abort();
+            P.taskManager.Abort();
             P.navTask.Abort();
         }
 
@@ -31,11 +31,11 @@ internal class TaskInfo
         ImGui.Text($"Current timed banned: {timedList}");
         if (ImGui.Button("Queue Return Test"))
         {
-            P.TaskManager.Enqueue(() => Task_Return.Lifestream_FinishedList(), "Lifestream Test");
+            P.taskManager.Enqueue(() => Task_Return.Lifestream_FinishedList(), "Lifestream Test");
         }
         if (ImGui.Button("Test Spiritbond Extraction"))
         {
-            P.TaskManager.Enqueue(() => Task_Spiritbond.Enqueue(), "Extracting Spiritbond");
+            P.taskManager.Enqueue(() => Task_Spiritbond.Enqueue(), "Extracting Spiritbond");
         }
     }
 }

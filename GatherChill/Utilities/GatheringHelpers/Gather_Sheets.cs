@@ -247,7 +247,28 @@ public static partial class Gather_Util
 
     #endregion
 
+    /// <summary>
+    /// Builds everything and applies it to the config. Runs on the calling thread.
+    /// </summary>
     public static void UpdateSheetInfo()
+    {
+        BuildSheetInfo();
+        ApplySheetInfoToConfig();
+    }
+
+    /// <summary>
+    /// Config side of the sheet build. Touches C, so it must run on the game thread.
+    /// </summary>
+    public static void ApplySheetInfoToConfig()
+    {
+        Update_NodeConfig();
+    }
+
+    /// <summary>
+    /// Lumina-only part of the sheet build. Safe to run off the game thread, as long as nothing reads
+    /// these dictionaries until it's done (the plugin waits on IsReady).
+    /// </summary>
+    public static void BuildSheetInfo()
     {
         CollectableDatabase.Build();
         DebugFindNodes(); // TEMP
@@ -268,9 +289,6 @@ public static partial class Gather_Util
         IncludeReducables();
 
         DebugRouteResult();
-
-        // Config Update
-        Update_NodeConfig();
     }
 
     /// <summary>
@@ -454,6 +472,8 @@ public static partial class Gather_Util
         [2001425] = 170,
         [2001427] = 208,
     };
+
+    private static readonly List<uint> BlacklistTerritories = new() { 901, 929 };
 
     private static bool TryResolveTerritory(uint routeId, List<uint> nodes, out uint territoryId, out string zoneName, out string placeName, out ExpansionIds expansion)
     {
@@ -656,6 +676,9 @@ public static partial class Gather_Util
                     TerritoryId = territoryId,
                 };
             }
+
+            if (BlacklistTerritories.Contains(mapInfo.TerritoryId))
+                continue;
 
             if (Sheet_RouteInfo.ContainsKey(routeId))
             {

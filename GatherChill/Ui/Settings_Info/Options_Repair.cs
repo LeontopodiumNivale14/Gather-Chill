@@ -79,4 +79,20 @@ public static partial class SettingsUi
             }
         }
     };
+
+    private static SettingEntry StylistEquip = new()
+    {
+        Label = "Stylist Equip",
+        Category = RepairOption,
+        Keywords = new[] { "Stlyist", "Equip", "Re-Equip" },
+        Draw = () =>
+        {
+            var v = C.StylistEquip;
+            if (ImGui.Checkbox("Re-Equip Gear with Stylist", ref v))
+            {
+                C.StylistEquip = v;
+                C.SaveDebounced();
+            }
+        }
+    };
 }

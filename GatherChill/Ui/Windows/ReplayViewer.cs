@@ -12,6 +12,7 @@ using GatherChill.Utilities.Tools;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading.Tasks;
 
 namespace GatherChill.Ui.Windows
 {
@@ -34,6 +35,10 @@ namespace GatherChill.Ui.Windows
         private readonly List<Entry> _external = new();
 
         private Entry? _selected;
+
+        // Background refresh state
+        private bool _loading;
+        private int _refreshVersion;
 
         // -1 = events that happen between nodes (cordials, desynth, notes), otherwise an index into the session's nodes
         private int _nodeIndex;
@@ -131,7 +136,9 @@ namespace GatherChill.Ui.Windows
             // Edits are applied after drawing so the lists never change while they're being iterated
             Entry? remove = null;
 
-            if (_saved.Count == 0)
+            if (_loading)
+                ImGui.TextDisabled("Loading replays...");
+            else if (_saved.Count == 0)
                 ImGui.TextDisabled("No saved replays yet.");
 
             foreach (var entry in _saved)
@@ -155,6 +162,9 @@ namespace GatherChill.Ui.Windows
             }
             else
             {
+                // Drop it right away; the refresh below reloads the rest in the background
+                _saved.Remove(remove);
+
                 try
                 {
                     File.Delete(remove.Path);
@@ -205,22 +215,46 @@ namespace GatherChill.Ui.Windows
             _nodeIndex = entry.Session.Nodes.Count > 0 ? 0 : -1;
         }
 
-        /// <summary>Reloads the saved replays from disk. Opened files are left alone.</summary>
+        /// <summary>
+        /// Reloads the saved replays from disk. Opened files are left alone.<br></br>
+        /// The files are read and decompressed on a background thread; the list is swapped in on the game thread.
+        /// </summary>
         public void Refresh()
         {
-            var selectedPath = _selected is { External: false } ? _selected.Path : null;
+            var version = ++_refreshVersion;
+            _loading = true;
 
-            _saved.Clear();
-
-            foreach (var file in ReplayStore.List())
+            Task.Run(() =>
             {
-                var session = ReplayStore.Load(file.FullName);
-                if (session != null)
-                    _saved.Add(new Entry { Path = file.FullName, Session = session });
-            }
+                var loaded = new List<Entry>();
+                foreach (var file in ReplayStore.List())
+                {
+                    var session = ReplayStore.Load(file.FullName);
+                    if (session != null)
+                        loaded.Add(new Entry { Path = file.FullName, Session = session });
+                }
+                return loaded;
+            }).ContinueWith(t => Svc.Framework.RunOnFrameworkThread(() =>
+            {
+                // A newer refresh started while this one was loading
+                if (version != _refreshVersion)
+                    return;
 
-            if (selectedPath != null)
-                _selected = _saved.FirstOrDefault(e => e.Path == selectedPath);
+                _loading = false;
+                if (t.IsFaulted)
+                {
+                    IceLogging.Error($"Couldn't load replays: {t.Exception?.GetBaseException().Message}", "Replay");
+                    return;
+                }
+
+                var selectedPath = _selected is { External: false } ? _selected.Path : null;
+
+                _saved.Clear();
+                _saved.AddRange(t.Result);
+
+                if (selectedPath != null)
+                    _selected = _saved.FirstOrDefault(e => e.Path == selectedPath);
+            }));
         }
 
         private void OpenExternal(string path)

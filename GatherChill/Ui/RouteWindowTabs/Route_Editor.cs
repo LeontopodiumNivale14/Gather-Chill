@@ -2,6 +2,7 @@
 using Dalamud.Interface.Utility.Raii;
 using ECommons.ExcelServices;
 using ECommons.GameHelpers;
+using ECommons.Throttlers;
 using GatherChill.Enums;
 using GatherChill.GatheringInfo;
 using GatherChill.Gui;
@@ -407,7 +408,7 @@ namespace GatherChill.Ui.RouteWindowTabs
                     }
 
                     ImGui.Checkbox("Auto Update Missing", ref AutoUpdateMissing);
-                    if (AutoUpdateMissing)
+                    if (AutoUpdateMissing && EzThrottler.Throttle("RouteEditor.AutoUpdateMissing", 500))
                     {
                         var gatheringNodes = Svc.Objects.Where(x => routeInfo.NodeIds.Contains(x.BaseId))
                             .Where(x => x.ObjectKind == ObjectKind.GatheringPoint);
@@ -638,198 +639,7 @@ namespace GatherChill.Ui.RouteWindowTabs
                 if (editorNode != null)
                 {
                     selectedNodePos = editorNode.Position;
-                    PictoManager.DrawArrowToward(selectedNodePos, 0.606f, 0.05f, 2.952f, 0.7f, 0.33f, ToUintABGR(C.Picto_SelectedFan), 3.5f);
-
-                    ImGui.Text($"Node Position: {editorNode.Position.X:N2}, {editorNode.Position.Y:N2}, {editorNode.Position.Z:N2}");
-                    bool fly = editorNode.RequiresFlying;
-                    if (ImGui.Checkbox("Flying Required", ref fly))
-                    {
-                        editorNode.RequiresFlying = fly;
-                    }
-
-                    #region Gathering Fan Info
-
-                    ImGui.Separator();
-                    ImGui.Text($"Gathering Location");
-                    var gatherInfo = editorNode.Gathering_FanInfo;
-
-                    var gather_FanStart = gatherInfo.Fan_StartAngle;
-                    var gather_FanEnd = gatherInfo.Fan_EndAngle;
-                    var gather_FanMin = gatherInfo.Fan_DistanceMin;
-                    var gather_FanMax = gatherInfo.Fan_DistanceMax;
-                    var gather_Height = gatherInfo.Fan_Height;
-
-                    ImGui.PushID("Fan: Gathering");
-
-                    ImGui.SetNextItemWidth(100);
-                    if (ImGui.DragFloat("Start", ref gather_FanStart, 1, 0, 360))
-                    {
-                        gatherInfo.Fan_StartAngle = gather_FanStart;
-                    }
-
-                    ImGui.SameLine();
-                    ImGui.SetNextItemWidth(100);
-                    if (ImGui.DragFloat("End", ref gather_FanEnd, 1, 0, 360))
-                    {
-                        gatherInfo.Fan_EndAngle = gather_FanEnd;
-                    }
-
-                    ImGui.SetNextItemWidth(100);
-                    if (ImGui.DragFloat("Min Distance", ref gather_FanMin, 0.2f, 0, 4))
-                    {
-                        gatherInfo.Fan_DistanceMin = gather_FanMin;
-                    }
-
-                    ImGui.SameLine();
-                    ImGui.SetNextItemWidth(100);
-                    if (ImGui.DragFloat("Max Distance", ref gather_FanMax, 0.2f, 0, 4))
-                    {
-                        gatherInfo.Fan_DistanceMax = gather_FanMax;
-                    }
-
-                    ImGui.SetNextItemWidth(100);
-                    if (ImGui.DragFloat("Height", ref gather_Height, 0.1f, 0, 5))
-                    {
-                        gatherInfo.Fan_Height = gather_Height;
-                    }
-
-                    using (var disabled = ImRaii.Disabled(_isGeneratingFan || !ImGui.IsKeyDown(ImGuiKey.LeftShift)))
-                    {
-                        if (ImGui.Button("Generate Fan from Navmesh"))
-                        {
-                            _ = GenerateFanForNode(editorNode);
-                        }
-                    }
-
-                    ImGui.SameLine();
-                    if (ImGuiEx.IconButton(FontAwesomeIcon.Feather, "Pathfind Fly: Fly"))
-                    {
-                        var randomPos = NodeLocationExtensions.GetRandomGatherPosition(editorNode, Player.Position);
-                        IceLogging.Verbose($"Node Position: {randomPos:N2}", "Route Editor");
-
-                        P.navmesh.PathfindAndMoveTo(randomPos, true);
-                    }
-                    ImGui.SameLine();
-                    if (ImGuiEx.IconButton(FontAwesomeIcon.Running, "Pathfind Fly: Ground"))
-                    {
-                        var randomPos = NodeLocationExtensions.GetRandomGatherPosition(editorNode, Player.Position);
-                        IceLogging.Verbose($"Node Position: {randomPos:N2}", "Route Editor");
-
-                        P.navmesh.PathfindAndMoveTo(randomPos, false);
-                    }
-
-                    ImGui.SameLine();
-                    using (ImRaii.Disabled(!ImGui.IsKeyDown(ImGuiKey.LeftShift)))
-                    {
-                        if (ImGui.Button("Basic Fan"))
-                        {
-                            gatherInfo.Fan_StartAngle = 0;
-                            gatherInfo.Fan_EndAngle = 359;
-                            gatherInfo.Fan_DistanceMin = 1;
-                            gatherInfo.Fan_DistanceMax = 2;
-                            gatherInfo.Fan_Height = 0;
-                        }
-                    }
-                    if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                    {
-                        ImGui.SetTooltip("Hold Shift to Allow");
-                    }
-
-                    ImGui.PopID();
-
-                    #endregion
-
-                    #region Flight Fan Info
-
-                    ImGui.Separator();
-                    var flightInfo = editorNode.Flight_FanInfo;
-
-                    var flight_FanStart = flightInfo.Fan_StartAngle;
-                    var flight_FanEnd = flightInfo.Fan_EndAngle;
-                    var flight_FanMin = flightInfo.Fan_DistanceMin;
-                    var flight_FanMax = flightInfo.Fan_DistanceMax;
-                    var flight_Height = flightInfo.Fan_Height;
-
-                    ImGui.PushID($"Fan: Flight");
-
-                    ImGui.SetNextItemWidth(100);
-                    if (ImGui.DragFloat("Start", ref flight_FanStart, 1, 0, 360))
-                    {
-                        flightInfo.Fan_StartAngle = flight_FanStart;
-                    }
-
-                    ImGui.SameLine();
-                    ImGui.SetNextItemWidth(100);
-                    if (ImGui.DragFloat("End", ref flight_FanEnd, 1, 0, 360))
-                    {
-                        flightInfo.Fan_EndAngle = flight_FanEnd;
-                    }
-
-                    ImGui.SetNextItemWidth(100);
-                    if (ImGui.DragFloat("Min Distance", ref flight_FanMin, 0.2f, 0, 4))
-                    {
-                        flightInfo.Fan_DistanceMin = flight_FanMin;
-                    }
-
-                    ImGui.SameLine();
-                    ImGui.SetNextItemWidth(100);
-                    if (ImGui.DragFloat("Max Distance", ref flight_FanMax, 0.2f, 0, 4))
-                    {
-                        flightInfo.Fan_DistanceMax = flight_FanMax;
-                    }
-
-                    ImGui.SetNextItemWidth(100);
-                    if (ImGui.DragFloat("Height", ref flight_Height, 0.1f, 0, 5))
-                    {
-                        flightInfo.Fan_Height = flight_Height;
-                    }
-
-                    using (var disabled = ImRaii.Disabled(_isGeneratingFan || !ImGui.IsKeyDown(ImGuiKey.LeftShift)))
-                    {
-                        if (ImGui.Button("Generate Fan from Navmesh"))
-                        {
-                            _ = GenerateFlightFanForNode(editorNode);
-                        }
-                    }
-
-                    ImGui.SameLine();
-                    if (ImGuiEx.IconButton(FontAwesomeIcon.Feather, "Pathfind Ground: Fly"))
-                    {
-                        var randomPos = NodeLocationExtensions.GetRandomGatherPosition(editorNode, Player.Position);
-                        P.navmesh.PathfindAndMoveTo(randomPos, true);
-                    }
-                    ImGui.SameLine();
-                    if (ImGuiEx.IconButton(FontAwesomeIcon.Running, "Pathfind Ground: Ground"))
-                    {
-                        var randomPos = NodeLocationExtensions.GetRandomGatherPosition(editorNode, Player.Position);
-                        P.navmesh.PathfindAndMoveTo(randomPos, false);
-                    }
-
-                    ImGui.SameLine();
-                    if (ImGui.Button("Match to Gathering Fan"))
-                    {
-                        flightInfo.Fan_StartAngle = gather_FanStart;
-                        flightInfo.Fan_EndAngle = gather_FanEnd;
-                        flightInfo.Fan_DistanceMin = gather_FanMin;
-                        flightInfo.Fan_DistanceMax = gather_FanMax;
-                        flightInfo.Fan_Height = gather_Height;
-                    }
-
-                    ImGui.SameLine();
-                    if (ImGui.Button("Move to behind Gathering Fan"))
-                    {
-                        flightInfo.Fan_StartAngle = gather_FanStart;
-                        flightInfo.Fan_EndAngle = gather_FanEnd;
-                        flightInfo.Fan_DistanceMin = gather_FanMax + 0.2f;
-                        flightInfo.Fan_DistanceMax = 4;
-                        flightInfo.Fan_Height = gather_Height;
-                    }
-
-                    ImGui.PopID();
-
-
-                    #endregion
-
+                    DrawLocationEditor(editorNode);
                 }
 
                 #endregion
@@ -910,6 +720,204 @@ namespace GatherChill.Ui.RouteWindowTabs
                 ImGui.EndTable();
             }
         }
+        /// <summary>
+        /// Position/flying/fan editor for one node location. Shared by the Route Editor and the Node Editor.
+        /// </summary>
+        internal static void DrawLocationEditor(NodeLocation editorNode)
+        {
+            PictoManager.DrawArrowToward(editorNode.Position, 0.606f, 0.05f, 2.952f, 0.7f, 0.33f, ToUintABGR(C.Picto_SelectedFan), 3.5f);
+
+            ImGui.Text($"Node Position: {editorNode.Position.X:N2}, {editorNode.Position.Y:N2}, {editorNode.Position.Z:N2}");
+            bool fly = editorNode.RequiresFlying;
+            if (ImGui.Checkbox("Flying Required", ref fly))
+            {
+                editorNode.RequiresFlying = fly;
+            }
+
+            #region Gathering Fan Info
+
+            ImGui.Separator();
+            ImGui.Text($"Gathering Location");
+            var gatherInfo = editorNode.Gathering_FanInfo;
+
+            var gather_FanStart = gatherInfo.Fan_StartAngle;
+            var gather_FanEnd = gatherInfo.Fan_EndAngle;
+            var gather_FanMin = gatherInfo.Fan_DistanceMin;
+            var gather_FanMax = gatherInfo.Fan_DistanceMax;
+            var gather_Height = gatherInfo.Fan_Height;
+
+            ImGui.PushID("Fan: Gathering");
+
+            ImGui.SetNextItemWidth(100);
+            if (ImGui.DragFloat("Start", ref gather_FanStart, 1, 0, 360))
+            {
+                gatherInfo.Fan_StartAngle = gather_FanStart;
+            }
+
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(100);
+            if (ImGui.DragFloat("End", ref gather_FanEnd, 1, 0, 360))
+            {
+                gatherInfo.Fan_EndAngle = gather_FanEnd;
+            }
+
+            ImGui.SetNextItemWidth(100);
+            if (ImGui.DragFloat("Min Distance", ref gather_FanMin, 0.2f, 0, 4))
+            {
+                gatherInfo.Fan_DistanceMin = gather_FanMin;
+            }
+
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(100);
+            if (ImGui.DragFloat("Max Distance", ref gather_FanMax, 0.2f, 0, 4))
+            {
+                gatherInfo.Fan_DistanceMax = gather_FanMax;
+            }
+
+            ImGui.SetNextItemWidth(100);
+            if (ImGui.DragFloat("Height", ref gather_Height, 0.1f, 0, 5))
+            {
+                gatherInfo.Fan_Height = gather_Height;
+            }
+
+            using (var disabled = ImRaii.Disabled(_isGeneratingFan || !ImGui.IsKeyDown(ImGuiKey.LeftShift)))
+            {
+                if (ImGui.Button("Generate Fan from Navmesh"))
+                {
+                    _ = GenerateFanForNode(editorNode);
+                }
+            }
+
+            ImGui.SameLine();
+            if (ImGuiEx.IconButton(FontAwesomeIcon.Feather, "Pathfind Fly: Fly"))
+            {
+                var randomPos = NodeLocationExtensions.GetRandomGatherPosition(editorNode, Player.Position);
+                IceLogging.Verbose($"Node Position: {randomPos:N2}", "Route Editor");
+
+                P.navmesh.PathfindAndMoveTo(randomPos, true);
+            }
+            ImGui.SameLine();
+            if (ImGuiEx.IconButton(FontAwesomeIcon.Running, "Pathfind Fly: Ground"))
+            {
+                var randomPos = NodeLocationExtensions.GetRandomGatherPosition(editorNode, Player.Position);
+                IceLogging.Verbose($"Node Position: {randomPos:N2}", "Route Editor");
+
+                P.navmesh.PathfindAndMoveTo(randomPos, false);
+            }
+
+            ImGui.SameLine();
+            using (ImRaii.Disabled(!ImGui.IsKeyDown(ImGuiKey.LeftShift)))
+            {
+                if (ImGui.Button("Basic Fan"))
+                {
+                    gatherInfo.Fan_StartAngle = 0;
+                    gatherInfo.Fan_EndAngle = 359;
+                    gatherInfo.Fan_DistanceMin = 1;
+                    gatherInfo.Fan_DistanceMax = 2;
+                    gatherInfo.Fan_Height = 0;
+                }
+            }
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            {
+                ImGui.SetTooltip("Hold Shift to Allow");
+            }
+
+            ImGui.PopID();
+
+            #endregion
+
+            #region Flight Fan Info
+
+            ImGui.Separator();
+            var flightInfo = editorNode.Flight_FanInfo;
+
+            var flight_FanStart = flightInfo.Fan_StartAngle;
+            var flight_FanEnd = flightInfo.Fan_EndAngle;
+            var flight_FanMin = flightInfo.Fan_DistanceMin;
+            var flight_FanMax = flightInfo.Fan_DistanceMax;
+            var flight_Height = flightInfo.Fan_Height;
+
+            ImGui.PushID($"Fan: Flight");
+
+            ImGui.SetNextItemWidth(100);
+            if (ImGui.DragFloat("Start", ref flight_FanStart, 1, 0, 360))
+            {
+                flightInfo.Fan_StartAngle = flight_FanStart;
+            }
+
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(100);
+            if (ImGui.DragFloat("End", ref flight_FanEnd, 1, 0, 360))
+            {
+                flightInfo.Fan_EndAngle = flight_FanEnd;
+            }
+
+            ImGui.SetNextItemWidth(100);
+            if (ImGui.DragFloat("Min Distance", ref flight_FanMin, 0.2f, 0, 4))
+            {
+                flightInfo.Fan_DistanceMin = flight_FanMin;
+            }
+
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(100);
+            if (ImGui.DragFloat("Max Distance", ref flight_FanMax, 0.2f, 0, 4))
+            {
+                flightInfo.Fan_DistanceMax = flight_FanMax;
+            }
+
+            ImGui.SetNextItemWidth(100);
+            if (ImGui.DragFloat("Height", ref flight_Height, 0.1f, 0, 5))
+            {
+                flightInfo.Fan_Height = flight_Height;
+            }
+
+            using (var disabled = ImRaii.Disabled(_isGeneratingFan || !ImGui.IsKeyDown(ImGuiKey.LeftShift)))
+            {
+                if (ImGui.Button("Generate Fan from Navmesh"))
+                {
+                    _ = GenerateFlightFanForNode(editorNode);
+                }
+            }
+
+            ImGui.SameLine();
+            if (ImGuiEx.IconButton(FontAwesomeIcon.Feather, "Pathfind Ground: Fly"))
+            {
+                var randomPos = NodeLocationExtensions.GetRandomGatherPosition(editorNode, Player.Position);
+                P.navmesh.PathfindAndMoveTo(randomPos, true);
+            }
+            ImGui.SameLine();
+            if (ImGuiEx.IconButton(FontAwesomeIcon.Running, "Pathfind Ground: Ground"))
+            {
+                var randomPos = NodeLocationExtensions.GetRandomGatherPosition(editorNode, Player.Position);
+                P.navmesh.PathfindAndMoveTo(randomPos, false);
+            }
+
+            ImGui.SameLine();
+            if (ImGui.Button("Match to Gathering Fan"))
+            {
+                flightInfo.Fan_StartAngle = gather_FanStart;
+                flightInfo.Fan_EndAngle = gather_FanEnd;
+                flightInfo.Fan_DistanceMin = gather_FanMin;
+                flightInfo.Fan_DistanceMax = gather_FanMax;
+                flightInfo.Fan_Height = gather_Height;
+            }
+
+            ImGui.SameLine();
+            if (ImGui.Button("Move to behind Gathering Fan"))
+            {
+                flightInfo.Fan_StartAngle = gather_FanStart;
+                flightInfo.Fan_EndAngle = gather_FanEnd;
+                flightInfo.Fan_DistanceMin = gather_FanMax + 0.2f;
+                flightInfo.Fan_DistanceMax = 4;
+                flightInfo.Fan_Height = gather_Height;
+            }
+
+            ImGui.PopID();
+
+
+            #endregion
+        }
+
         private static void SwapNodeOrder(GatheringRoute route, uint nodeA, uint nodeB)
         {
             var idxA = route.NodeIds.IndexOf(nodeA);
@@ -1065,11 +1073,16 @@ namespace GatherChill.Ui.RouteWindowTabs
                 if (arcMaxY != float.MinValue && arcMaxY > nodePos.Y)
                     fanHeight = MathF.Round((arcMaxY - nodePos.Y) + 0.2f, 2);
 
-                route.Gathering_FanInfo.Fan_StartAngle = ffxivStart;
-                route.Gathering_FanInfo.Fan_EndAngle = ffxivEnd;
-                route.Gathering_FanInfo.Fan_DistanceMin = MathF.Round(allMin, 1);
-                route.Gathering_FanInfo.Fan_DistanceMax = MathF.Round(allMax, 1);
-                route.Gathering_FanInfo.Fan_Height = fanHeight;
+                // Everything after the await above runs on a thread-pool thread; the editor draws and saves
+                // this fan on the game thread, so the result is written there.
+                await Svc.Framework.RunOnFrameworkThread(() =>
+                {
+                    route.Gathering_FanInfo.Fan_StartAngle = ffxivStart;
+                    route.Gathering_FanInfo.Fan_EndAngle = ffxivEnd;
+                    route.Gathering_FanInfo.Fan_DistanceMin = MathF.Round(allMin, 1);
+                    route.Gathering_FanInfo.Fan_DistanceMax = MathF.Round(allMax, 1);
+                    route.Gathering_FanInfo.Fan_Height = fanHeight;
+                });
 
                 _fanGenStatus = $"Generated! Angles: {ffxivStart}→{ffxivEnd} (arc {bestLen}°), Distance: {allMin:F1}→{allMax:F1}, Height: {fanHeight:F2}";
                 IceLogging.Info($"[FanGen] Node {route.Position}: FFXIV {ffxivStart}→{ffxivEnd}, dist {allMin:F1}→{allMax:F1}, height {fanHeight:F2}");
@@ -1238,11 +1251,16 @@ namespace GatherChill.Ui.RouteWindowTabs
                 if (arcMaxY != float.MinValue && arcMaxY > nodePos.Y)
                     fanHeight = MathF.Round((arcMaxY - nodePos.Y) + 0.2f, 2);
 
-                route.Flight_FanInfo.Fan_StartAngle = ffxivStart;
-                route.Flight_FanInfo.Fan_EndAngle = ffxivEnd;
-                route.Flight_FanInfo.Fan_DistanceMin = MathF.Round(allMin, 1);
-                route.Flight_FanInfo.Fan_DistanceMax = MathF.Round(allMax, 1);
-                route.Flight_FanInfo.Fan_Height = fanHeight;
+                // Everything after the await above runs on a thread-pool thread; the editor draws and saves
+                // this fan on the game thread, so the result is written there.
+                await Svc.Framework.RunOnFrameworkThread(() =>
+                {
+                    route.Flight_FanInfo.Fan_StartAngle = ffxivStart;
+                    route.Flight_FanInfo.Fan_EndAngle = ffxivEnd;
+                    route.Flight_FanInfo.Fan_DistanceMin = MathF.Round(allMin, 1);
+                    route.Flight_FanInfo.Fan_DistanceMax = MathF.Round(allMax, 1);
+                    route.Flight_FanInfo.Fan_Height = fanHeight;
+                });
 
                 _fanGenStatus = $"Flight fan generated! Angles: {ffxivStart}→{ffxivEnd} (arc {bestLen}°), Distance: {allMin:F1}→{allMax:F1}, Height: {fanHeight:F2}";
                 IceLogging.Info($"[FanGen] Flight {route.Position}: FFXIV {ffxivStart}→{ffxivEnd}, dist {allMin:F1}→{allMax:F1}, height {fanHeight:F2}");

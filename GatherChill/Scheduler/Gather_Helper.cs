@@ -412,5 +412,7 @@ namespace GatherChill.Scheduler
 
             return result;
         }
+
+        public static bool ManualAddonRegistered = false;
     }
 }

@@ -53,7 +53,7 @@ namespace GatherChill.GatheringInfo
 
             var assembly = Assembly.GetExecutingAssembly();
             var resources = assembly.GetManifestResourceNames()
-                .Where(n => n.Contains("Routes") && n.EndsWith(".json"));
+                .Where(n => n.Contains(".Routes.") && n.EndsWith(".json")); // ".Routes." so the GatheringRoutes.Nodes files don't match too
 
             foreach (var resourceName in resources)
             {
@@ -198,6 +198,50 @@ namespace GatherChill.GatheringInfo
             }
 
             IceLogging.Info($"Loaded {loaded} external territories, {overridden} overrides from {directory}");
+        }
+
+        /// <summary>
+        /// Loads node files you saved from the editor (Expansion/{TerritoryId} - {Zone}.json) back over the embedded ones.<br></br>
+        /// Only looks directly inside the expansion folders, so route files (saved one level deeper) are never read as node files,
+        /// and a file with no nodes never replaces the embedded data.
+        /// </summary>
+        public void LoadSavedNodes(string directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+            {
+                IceLogging.Verbose($"Node save directory not found, skipping: {directory}");
+                return;
+            }
+
+            int loaded = 0, overridden = 0;
+
+            foreach (var expansionFolder in ExpansionNames.Values)
+            {
+                var dir = Path.Combine(directory, expansionFolder);
+                if (!Directory.Exists(dir))
+                    continue;
+
+                foreach (var filePath in Directory.GetFiles(dir, "*.json", SearchOption.TopDirectoryOnly))
+                {
+                    try
+                    {
+                        var territory = JsonSerializer.Deserialize<TerritoryNodes>(File.ReadAllText(filePath), _readOptions);
+                        if (territory == null || territory.Nodes.Count == 0 || !ValidateTerritory(territory, filePath))
+                            continue;
+
+                        if (Territories.ContainsKey(territory.TerritoryId)) overridden++;
+                        else loaded++;
+
+                        Territories[territory.TerritoryId] = territory;
+                    }
+                    catch (Exception ex)
+                    {
+                        IceLogging.Error($"Failed to load saved node file {filePath}: {ex.Message}");
+                    }
+                }
+            }
+
+            IceLogging.Info($"Loaded {loaded} saved territories, {overridden} overrides from {directory}");
         }
 
         // Saving Routes
@@ -432,133 +476,77 @@ namespace GatherChill.GatheringInfo
             return true;
         }
 
-        // Migration (one-off)
+        // Zone level node editing (Node Editor / background recorder)
+
+        public bool IsDirty(uint territoryId) => _dirtyTerritories.Contains(territoryId);
+
+        public int DirtyCount => _dirtyTerritories.Count;
+
+        public void MarkDirty(uint territoryId) => _dirtyTerritories.Add(territoryId);
+
+        private static bool SamePosition(Vector3 a, Vector3 b) => Vector3.Distance(a, b) <= SamePositionTolerance;
+
+        public bool IsBlacklisted(GatheringNode node, Vector3 position) => node.BlacklistNode.Any(l => SamePosition(l.Position, position));
+
+        public bool HasLocation(GatheringNode node, Vector3 position) => node.Locations.Any(l => SamePosition(l.Position, position));
 
         /// <summary>
-        /// Moves every route's NodeInfo into per-territory files, then re-saves the routes without NodeInfo.<br></br>
-        /// A route only loses its NodeInfo if its territory file was actually written.<br></br>
-        /// Use a nodesDirectory that is NOT the routes directory.
+        /// Gets the territory's node file, making an empty one if the zone has none yet.
         /// </summary>
-        public void MigrateNodesOutOfRoutes(string nodesDirectory, string routesDirectory, bool dryRun = true)
+        public TerritoryNodes GetOrCreateTerritory(uint territoryId, string zoneName, ExpansionIds expansionId)
         {
-            if (Path.GetFullPath(nodesDirectory) == Path.GetFullPath(routesDirectory))
+            if (!Territories.TryGetValue(territoryId, out var territory))
             {
-                PluginLog.Error("nodesDirectory and routesDirectory must be different folders");
-                return;
+                territory = new TerritoryNodes
+                {
+                    TerritoryId = territoryId,
+                    ZoneName = zoneName ?? "Unknown",
+                    ExpansionId = expansionId
+                };
+                Territories[territoryId] = territory;
             }
-
-            var conflicts = 0;
-            var savedTerritories = new HashSet<uint>();
-
-            foreach (var group in Routes.Values.GroupBy(r => r.TerritoryId))
-            {
-                var first = group.First();
-
-                if (!Territories.TryGetValue(group.Key, out var territory))
-                {
-                    territory = new TerritoryNodes
-                    {
-                        TerritoryId = group.Key,
-                        ZoneName = first.ZoneName,
-                        ExpansionId = first.ExpansionId
-                    };
-                }
-
-                foreach (var route in group)
-                {
-                    if (route.NodeInfo is null)
-                        continue;
-
-                    foreach (var source in route.NodeInfo)
-                    {
-                        conflicts += MergeNode(territory, source, route.RouteId);
-
-                        if (route.NodeIds.Contains(source.NodeId))
-                            continue;
-
-                        PluginLog.Warning($"Route {route.RouteId}: node {source.NodeId} had data but wasn't in NodeIds, adding it");
-                        route.NodeIds.Add(source.NodeId);
-                    }
-                }
-
-                if (territory.Nodes.Count == 0)
-                {
-                    PluginLog.Verbose($"Territory {group.Key} ({first.ZoneName}): no node data in any route, skipping");
-                    continue;
-                }
-
-                PluginLog.Information($"Territory {group.Key} ({first.ZoneName}): {territory.Nodes.Count} nodes from {group.Count()} route(s)");
-
-                if (dryRun)
-                    continue;
-
-                if (SaveTerritory(territory, nodesDirectory))
-                    savedTerritories.Add(group.Key);
-            }
-
-            PluginLog.Information($"Migration {(dryRun ? "dry run " : "")}finished: {conflicts} conflict(s), {savedTerritories.Count} territory file(s) written");
-
-            if (dryRun)
-                return;
-
-            foreach (var route in Routes.Values.ToList())
-            {
-                var hasNodeData = route.NodeInfo is { Count: > 0 };
-                if (hasNodeData && !savedTerritories.Contains(route.TerritoryId))
-                {
-                    PluginLog.Warning($"Route {route.RouteId}: territory {route.TerritoryId} wasn't saved, keeping its NodeInfo");
-                    continue;
-                }
-
-                route.NodeInfo = null;
-                SaveRoute(route, routesDirectory);
-            }
+            return territory;
         }
 
         /// <summary>
-        /// Merges one route's node into the territory. Returns the number of conflicts found.
+        /// Route-free version of AddNodeLocationIfMissing. Returns true if a new location was recorded.<br></br>
+        /// Game thread only (the editor draws from the same lists).
         /// </summary>
-        private int MergeNode(TerritoryNodes territory, GatheringNode source, uint routeId)
+        public bool AddTerritoryLocationIfMissing(uint territoryId, string zoneName, ExpansionIds expansionId, uint nodeId, Vector3 position)
         {
-            var conflicts = 0;
-            var target = territory.GetOrAdd(source.NodeId, out var created);
-
-            if (created)
-                target.GroupId = source.GroupId;
-            else if (target.GroupId != source.GroupId)
+            if (Territories.TryGetValue(territoryId, out var existing) && existing.Index.TryGetValue(nodeId, out var existingNode))
             {
-                IceLogging.Warning($"[Conflict] Node {source.NodeId} in territory {territory.TerritoryId}: GroupId {target.GroupId} vs {source.GroupId} (route {routeId}). Kept {target.GroupId}. Groups may need to be per-route.");
-                conflicts++;
+                if (HasLocation(existingNode, position) || IsBlacklisted(existingNode, position))
+                    return false;
             }
 
-            conflicts += MergeLocations(target.Locations, source.Locations, source.NodeId, routeId);
-            conflicts += MergeLocations(target.BlacklistNode, source.BlacklistNode, source.NodeId, routeId);
-            return conflicts;
+            var territory = GetOrCreateTerritory(territoryId, zoneName, expansionId);
+            var node = territory.GetOrAdd(nodeId, out _);
+            node.Locations.Add(new NodeLocation { Position = position });
+            _dirtyTerritories.Add(territoryId);
+            return true;
         }
 
-        private int MergeLocations(List<NodeLocation> target, List<NodeLocation> source, uint nodeId, uint routeId)
+        public void BlacklistLocation(uint territoryId, GatheringNode node, NodeLocation location)
         {
-            var conflicts = 0;
+            node.Locations.Remove(location);
+            if (!IsBlacklisted(node, location.Position))
+                node.BlacklistNode.Add(location);
+            _dirtyTerritories.Add(territoryId);
+        }
 
-            foreach (var loc in source)
-            {
-                // Distance is SMALLER than tolerance => same spot
-                var match = target.FirstOrDefault(t => Vector3.Distance(t.Position, loc.Position) < SamePositionTolerance);
-                if (match == null)
-                {
-                    target.Add(loc);
-                    continue;
-                }
+        public void RestoreLocation(uint territoryId, GatheringNode node, NodeLocation location)
+        {
+            node.BlacklistNode.Remove(location);
+            if (!HasLocation(node, location.Position))
+                node.Locations.Add(location);
+            _dirtyTerritories.Add(territoryId);
+        }
 
-                var sameData = JsonSerializer.Serialize(match, _writeOptions) == JsonSerializer.Serialize(loc, _writeOptions);
-                if (sameData)
-                    continue;
-
-                IceLogging.Warning($"[Conflict] Node {nodeId} at {loc.Position}: location data differs (route {routeId}). Kept the first one.");
-                conflicts++;
-            }
-
-            return conflicts;
+        public void DeleteLocation(uint territoryId, GatheringNode node, NodeLocation location)
+        {
+            node.Locations.Remove(location);
+            _dirtyTerritories.Add(territoryId);
         }
 
         // Internals

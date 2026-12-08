@@ -10,7 +10,6 @@ namespace GatherChill.Ui.RouteWindowTabs
     {
         private static FileDialogManager fileDialogManager = new FileDialogManager();
         private static bool _TestExport = false;
-        private static string ExportPath_Nodes = string.Empty;
 
         public static void Draw()
         {
@@ -35,7 +34,7 @@ namespace GatherChill.Ui.RouteWindowTabs
                 {
                     if (success && !string.IsNullOrEmpty(path))
                     {
-                        ExportPath_Nodes = path;
+                        C.NodeSaveLocation = path;
                         PluginLog.Information($"Export path set to: {path}");
                     }
                 });
@@ -70,11 +69,6 @@ namespace GatherChill.Ui.RouteWindowTabs
             if (ImGui.Button("Export Missing Routes"))
             {
                 P.routeEditor.CreateStubsForMissingRoutes(C.SaveLocation, _TestExport);
-            }
-            ImGui.SameLine();
-            if (ImGui.Button("Test Route Updator"))
-            {
-                P.routeEditor.MigrateNodesOutOfRoutes(C.NodeSaveLocation, C.SaveLocation, _TestExport);
             }
 
             fileDialogManager.Draw();

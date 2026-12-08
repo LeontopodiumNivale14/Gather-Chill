@@ -25,7 +25,7 @@ public partial class Config
     public class ConsumableConfig
     {
         public bool Enable { get; set; } = false;
-        public GatherNodeKind AllowedNodes { get; set; } = GatherNodeKind.Regular | GatherNodeKind.Unspoiled | GatherNodeKind.Legendary | GatherNodeKind.Ephemeral;
+        public GatherNodeKind AllowedNodes { get; set; } = GatherNodeKind.Regular | GatherNodeKind.Unspoiled | GatherNodeKind.Legendary | GatherNodeKind.Ephemeral | GatherNodeKind.ManualGather;
         public uint ItemId { get; set; } = 0;
         public uint SecondsRemaining { get; set; } = 0;
         public ItemQuality Quality { get; set; } = ItemQuality.PreferHQ;

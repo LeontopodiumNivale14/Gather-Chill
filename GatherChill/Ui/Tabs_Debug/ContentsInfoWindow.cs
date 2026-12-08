@@ -25,7 +25,7 @@ namespace GatherChill.Ui.Tabs_Debug
                 GCInfo.OpenTimers();
 
             ImGui.SameLine();
-            using (ImRaii.Disabled(P.TaskManager.IsBusy))
+            using (ImRaii.Disabled(P.taskManager.IsBusy))
             {
                 if (ImGui.Button("Refresh Items"))
                     Task_RefreshItems.Enqueue();

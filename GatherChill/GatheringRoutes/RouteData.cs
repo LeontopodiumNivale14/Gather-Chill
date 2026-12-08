@@ -43,12 +43,6 @@ namespace GatherChill.GatheringInfo
         /// The actual node data lives in the territory file (see TerritoryNodes)
         /// </summary>
         public List<uint> NodeIds { get; set; } = new();
-        /// <summary>
-        /// LEGACY: only here so old route files can be read and migrated. 
-        /// Null after migration -> not written back out. Delete once everything is migrated.
-        /// </summary>
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public List<GatheringNode>? NodeInfo { get; set; }
         public bool RequiresFlying { get; set; } = false;
         public int GroupCount { get; set; } = 3;
         public string Author { get; set; }

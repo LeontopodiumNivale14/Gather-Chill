@@ -6,6 +6,7 @@ using GatherChill.GrandCompany;
 using GatherChill.Gui;
 using GatherChill.Ui.Settings_Info;
 using GatherChill.Ui.Tabs_MainWindow;
+using GatherChill.Ui.Tabs_MainWindow.GatheringMode;
 using GatherChill.Utilities.Tools;
 using System.Collections.Generic;
 using System.Reflection;
@@ -82,8 +83,8 @@ namespace GatherChill.Ui.Windows
             [WindowSelection.GatherList] = new()
             {
                 Icon = FontAwesomeIcon.PlayCircle,
-                Label = "Gather Playlist",
-                Draw = () => GatherPlaylist.Draw()
+                Label = "Gather Mode",
+                Draw = () => GatheringMode_Ui.Draw()
             },
             [WindowSelection.Scripts] = new()
             {

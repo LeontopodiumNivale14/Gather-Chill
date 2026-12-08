@@ -59,6 +59,61 @@ public static partial class SettingsUi
         }
     };
 
+    private static SettingEntry Node_SaveLoc = new()
+    {
+        Label = "Node Save Location",
+        Category = RouteOption,
+        Keywords = new[] { "Node", "Nodes", "Editor", "Save Location", "Save", "Location", "Load" },
+        Draw = () =>
+        {
+            ImGui.Text($"Node Save Location: {C.NodeSaveLocation}");
+            if (ImGui.Button("Browse for Node Folder"))
+            {
+                fileDialogManager.OpenFolderDialog("Select Node Folder", (success, path) =>
+                {
+                    if (success && !string.IsNullOrEmpty(path))
+                    {
+                        C.NodeSaveLocation = path;
+                        C.Save();
+                        IceLogging.Info($"Node save path set to: {path}");
+                    }
+                });
+            }
+
+            var loadSaved = C.LoadSavedNodes;
+            if (ImGui.Checkbox("Load saved node files on startup", ref loadSaved))
+            {
+                C.LoadSavedNodes = loadSaved;
+                C.Save();
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Node files in this folder (Expansion/{TerritoryId} - Zone.json) replace the built-in ones for that zone.");
+        }
+    };
+
+    private static SettingEntry Node_Recording = new()
+    {
+        Label = "Node Recording",
+        Category = RouteOption,
+        Keywords = new[] { "Node", "Nodes", "Record", "Recording", "Background", "Passive", "Auto" },
+        Draw = () =>
+        {
+            var background = C.RecordNodesInBackground;
+            if (ImGui.Checkbox("Record gathering nodes in the background", ref background))
+            {
+                C.RecordNodesInBackground = background;
+                C.Save();
+            }
+
+            var autoSave = C.AutoSaveRecordedNodes;
+            if (ImGui.Checkbox("Auto-save recorded nodes", ref autoSave))
+            {
+                C.AutoSaveRecordedNodes = autoSave;
+                C.Save();
+            }
+        }
+    };
+
     private static SettingEntry LoadExternal = new()
     {
         Label = "Load External Routes",

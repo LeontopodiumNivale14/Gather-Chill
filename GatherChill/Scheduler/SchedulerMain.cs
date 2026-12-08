@@ -30,7 +30,7 @@ namespace GatherChill.Scheduler
         {
             GatherJobs.End(outcome, reason);
             Gather_Helper.State = IceState.Idle;
-            P.TaskManager.Abort();
+            P.taskManager.Abort();
             P.navTask.Abort();
             P.navmesh.Stop();
 
@@ -38,6 +38,9 @@ namespace GatherChill.Scheduler
             Gather_Helper.ClearTargeting();
 
             ReplayRecorder.EndSession("Stopped");
+
+            Task_ManualGather.Unregister();
+
         }
 
         internal static void Tick()
@@ -60,7 +63,7 @@ namespace GatherChill.Scheduler
                 return;
             }
 
-            if (P.TaskManager.NumQueuedTasks != 0)
+            if (P.taskManager.NumQueuedTasks != 0)
                 return;
 
             Action enqueue = Gather_Helper.State switch
@@ -68,6 +71,7 @@ namespace GatherChill.Scheduler
                 IceState.Start => Task_Start.Enqueue,
                 IceState.Teleport => Task_Teleport.Enqueue,
                 IceState.Gather => Task_GatherRoute.NormalItem_Enqueue,
+                IceState.ManualGather => Task_ManualGather.Enqueue,
                 _ => DisablePlugin
             };
             enqueue();
@@ -128,7 +132,7 @@ namespace GatherChill.Scheduler
             Gather_Helper.GatherRoute = new() { itemId = 0, routeId = 0 };
             Gather_Helper.State = IceState.Start;
 
-            P.TaskManager.Abort();
+            P.taskManager.Abort();
             P.navTask.Abort();
 
             if (P.navmesh.IsRunning())

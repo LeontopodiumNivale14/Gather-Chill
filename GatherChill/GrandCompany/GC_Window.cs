@@ -47,7 +47,7 @@ namespace GatherChill.GrandCompany
 
                 if (ImGui.Button("Refresh Order"))
                 {
-                    if (!P.TaskManager.IsBusy)
+                    if (!P.taskManager.IsBusy)
                         Task_RefreshItems.Enqueue();
                 }
 

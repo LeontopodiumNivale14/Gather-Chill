@@ -17,7 +17,8 @@ public static partial class SettingsUi
     private const GatherNodeKind NormalMask = GatherNodeKind.Regular;
     private const GatherNodeKind TimedMask = GatherNodeKind.Legendary | GatherNodeKind.Unspoiled;
     private const GatherNodeKind EphemeralMask = GatherNodeKind.Ephemeral;
-    private const GatherNodeKind AllMask = NormalMask | TimedMask | EphemeralMask;
+    private const GatherNodeKind GatherAssistMask = GatherNodeKind.ManualGather;
+    private const GatherNodeKind AllMask = NormalMask | TimedMask | EphemeralMask | GatherAssistMask;
 
     private const float SubIndent = 20f;
 
@@ -283,6 +284,8 @@ public static partial class SettingsUi
         Toggle("Timed", TimedMask);
         ImGui.SameLine();
         Toggle("Ephemeral", EphemeralMask);
+        ImGui.SameLine();
+        Toggle("Gather Assist", GatherAssistMask);
 
         ImGui.PopID();
 

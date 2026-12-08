@@ -4,10 +4,9 @@
     {
         Idle = 0,
         Start = 1,
-
         Teleport = 2,
-
         Gather = 3,
+        ManualGather = 4,
     }
 
     internal enum GatherType

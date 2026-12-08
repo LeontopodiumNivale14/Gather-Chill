@@ -13,7 +13,7 @@ namespace GatherChill.Scheduler.Tasks
     {
         public static void Enqueue()
         {
-            P.TaskManager.Enqueue(() => WaitForTimer(), "Waiting for timednode Timer");
+            P.taskManager.Enqueue(() => WaitForTimer(), "Waiting for timednode Timer");
         }
 
         private static bool WaitForTimer()

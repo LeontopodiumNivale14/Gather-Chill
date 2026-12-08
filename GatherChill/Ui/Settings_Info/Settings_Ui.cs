@@ -115,11 +115,12 @@ public static partial class SettingsUi
         CollectabilityGoal,
         Reduce_IncludeCrystals,
 
-        // Repair Settings
+        // Player Options
         SelfRepair,
         DarkMatter,
         RepairAmount,
         Spiritbond_Extract,
+        StylistEquip,
 
         // Misc
         ColorTheme,
@@ -136,7 +137,9 @@ public static partial class SettingsUi
         // Route Editor
         Route_SaveLoc,
         Route_UpdateAll,
-        LoadExternal
+        LoadExternal,
+        Node_SaveLoc,
+        Node_Recording
     };
 
     private static List<SettingEntry>? _allSettings;

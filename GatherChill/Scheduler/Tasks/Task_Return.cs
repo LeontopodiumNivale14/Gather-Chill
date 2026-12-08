@@ -30,7 +30,7 @@ namespace GatherChill.Scheduler.Tasks
         private static void ClearTask()
         {
             Gather_Helper.State = IceState.Idle;
-            P.TaskManager.Tasks.Clear();
+            P.taskManager.Tasks.Clear();
         }
 
         public static bool Lifestream_ItemWait()

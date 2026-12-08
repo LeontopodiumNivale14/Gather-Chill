@@ -220,7 +220,7 @@ internal static class GatherJobs
             return;
         }
 
-        if (P.TaskManager.IsBusy || P.navTask.IsBusy)
+        if (P.taskManager.IsBusy || P.navTask.IsBusy)
             return;
 
         // Close the collectable first if both addons exist. CloseWindow already throttles callbacks.
@@ -241,7 +241,7 @@ internal static class GatherJobs
         if (!Player.Available || Player.IsBusy || Svc.Condition[ConditionFlag.Gathering])
             return false;
 
-        if (Gather_Helper.State != IceState.Idle || P.TaskManager.IsBusy || P.navTask.IsBusy)
+        if (Gather_Helper.State != IceState.Idle || P.taskManager.IsBusy || P.navTask.IsBusy)
             return false;
 
         return !IsBusy(NavmeshIPC.Name, "Path.IsRunning", "Nav.PathfindInProgress")

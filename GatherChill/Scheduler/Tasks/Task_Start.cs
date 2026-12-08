@@ -15,11 +15,11 @@ namespace GatherChill.Scheduler.Tasks
         {
             if (Svc.Condition[ConditionFlag.Gathering])
             {
-                P.TaskManager.Enqueue(() => CheckInteraction(), "Checking Gathering Interaction");
+                P.taskManager.Enqueue(() => CheckInteraction(), "Checking Gathering Interaction");
             }
             else
             {
-                P.TaskManager.Enqueue(() => CheckList(), "Checking for items");
+                P.taskManager.Enqueue(() => CheckList(), "Checking for items");
             }
         }
 
@@ -145,7 +145,7 @@ namespace GatherChill.Scheduler.Tasks
             if (Utils.GetFreeSlotCount() > 0 && TryGetEntryWithReducibles(out var reduceEntryId))
             {
                 IceLogging.Debug($"We have reducibles in the bags for entry {reduceEntryId}, reducing those first", tag);
-                P.TaskManager.Enqueue(() => Task_GatherRoute.ReduceForEntry(reduceEntryId, "Task Start: Reduce Pocket"), "Reducing items in bags");
+                P.taskManager.Enqueue(() => Task_GatherRoute.ReduceForEntry(reduceEntryId, "Task Start: Reduce Pocket"), "Reducing items in bags");
                 return true;
             }
 
@@ -257,9 +257,9 @@ namespace GatherChill.Scheduler.Tasks
                     {
                         if (nextUp != null && nextUp.Value.TotalSeconds > 60)
                         {
-                            P.TaskManager.Enqueue(() => Task_Return.Lifestream_ItemWait(), "Using Lifestream");
+                            P.taskManager.Enqueue(() => Task_Return.Lifestream_ItemWait(), "Using Lifestream");
                         }
-                        P.TaskManager.Enqueue(() => Task_Wait.Enqueue(), "Waiting for timed node");
+                        P.taskManager.Enqueue(() => Task_Wait.Enqueue(), "Waiting for timed node");
                     }
                 }
             }
@@ -282,7 +282,7 @@ namespace GatherChill.Scheduler.Tasks
                 Gather_Helper.State = IceState.Idle;
                 Gather_Helper.ClearTargeting();
                 if (!endedIpcJob)
-                    P.TaskManager.Enqueue(() => Task_Return.Lifestream_FinishedList(), "Checking for return post");
+                    P.taskManager.Enqueue(() => Task_Return.Lifestream_FinishedList(), "Checking for return post");
                 return true;
             }
 

@@ -89,6 +89,12 @@ namespace GatherChill.Ui.Windows
                     ImGui.EndTabItem();
                 }
 
+                if (ImGui.BeginTabItem("Node Editor"))
+                {
+                    Node_Editor.Draw();
+                    ImGui.EndTabItem();
+                }
+
                 if (ImGui.BeginTabItem("Save Location"))
                 {
                     Route_UpdateAll.Draw();

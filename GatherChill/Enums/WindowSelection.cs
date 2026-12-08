@@ -20,3 +20,9 @@ public enum WindowSelection
     Logs = 100,
 
 }
+
+public enum GatherModeSelected
+{
+    Playlist = 0,
+    AutoBuff = 1,
+}

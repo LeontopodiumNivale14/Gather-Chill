@@ -1,11 +1,8 @@
 ﻿using Dalamud.Interface.Utility.Raii;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using GatherChill.Scheduler.Handlers;
 using GatherChill.Utilities.Utility;
-using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Numerics;
-using static GatherChill.Scheduler.Tasks.Task_GatherRoute;
 
 namespace GatherChill.Ui.Tabs_Debug
 {
@@ -81,7 +78,7 @@ namespace GatherChill.Ui.Tabs_Debug
 
                     var count = _simCounts[id];
                     var gain = (int)gpGain;
-                    var verdict = EvaluateCordial(id, gain, count, _simGp, _simMaxGp, C.Cordial_PreventOvercap);
+                    var verdict = GatherCommon.EvaluateCordial(id, gain, count, _simGp, _simMaxGp, C.Cordial_PreventOvercap);
 
                     ImGui.TableNextRow();
 
@@ -100,12 +97,12 @@ namespace GatherChill.Ui.Tabs_Debug
                     ImGui.TextUnformatted((_simGp + gain).ToString());
 
                     ImGui.TableNextColumn();
-                    if (verdict == CordialVerdict.Eligible && belowThreshold && !chosenFound)
+                    if (verdict == GatherCommon.CordialVerdict.Eligible && belowThreshold && !chosenFound)
                     {
                         chosenFound = true;
                         ImGui.TextColored(new Vector4(0.4f, 1f, 0.4f, 1f), "USE THIS");
                     }
-                    else if (verdict == CordialVerdict.Eligible)
+                    else if (verdict == GatherCommon.CordialVerdict.Eligible)
                     {
                         ImGui.TextUnformatted(belowThreshold ? "Eligible (an earlier one wins)" : "Eligible (GP gate blocks)");
                     }
@@ -114,7 +111,7 @@ namespace GatherChill.Ui.Tabs_Debug
                         ImGui.TextColored(new Vector4(1f, 0.7f, 0.3f, 1f), verdict.ToString());
                     }
 
-                    var liveCount = GetCordialCount(id);
+                    var liveCount = GatherCommon.GetCordialCount(id);
                     ImGui.TableNextColumn();
                     ImGui.TextUnformatted(liveCount.ToString());
 
@@ -128,7 +125,7 @@ namespace GatherChill.Ui.Tabs_Debug
                     using (ImRaii.Disabled(!canUse))
                     {
                         if (ImGui.Button($"Use##{id}"))
-                            TryUseCordial(id, name, Tag);
+                            GatherCommon.TryUseCordial(id, name, Tag);
                     }
                 }
             }
