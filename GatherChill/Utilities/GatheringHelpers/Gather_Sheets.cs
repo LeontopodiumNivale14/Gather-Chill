@@ -809,7 +809,7 @@ public static partial class Gather_Util
             }
             else
             {
-                IceLogging.Verbose($"Checking Items for route: {key}", "Item Dictionary Update");
+                // IceLogging.Verbose($"Checking Items for route: {key}", "Item Dictionary Update");
             }
 
             var routeInfo = route.Value;
@@ -947,7 +947,7 @@ public static partial class Gather_Util
                         var gathersubCategory = gatherpoint.GatheringSubCategory;
                         if (gathersubCategory.Value.RowId != 0)
                         {
-                            IceLogging.Verbose($"RouteId: {route.Key} is valid for folklore");
+                            // IceLogging.Verbose($"RouteId: {route.Key} is valid for folklore");
 
                             var item = ExcelHelper.Sheet_Item.GetRow(gathersubCategory.Value.Item.RowId);
                             if (item.RowId != 0)

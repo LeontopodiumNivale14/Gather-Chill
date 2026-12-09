@@ -1,4 +1,5 @@
-﻿using GatherChill.Ui.RouteWindowTabs;
+﻿using Dalamud.Interface.Utility.Raii;
+using GatherChill.Ui.RouteWindowTabs;
 using GatherChill.Utilities.Tools;
 
 namespace GatherChill.Ui.Settings_Info;
@@ -27,6 +28,75 @@ public static partial class SettingsUi
                         IceLogging.Info($"Export path set to: {path}");
                     }
                 });
+            }
+        }
+    };
+
+    private static SettingEntry Startup_LocalFiles = new()
+    {
+        Label = "Startup: Local Route/Node Files",
+        Category = RouteOption,
+        Keywords = new[] { "Startup", "Boot", "Load", "Local", "Files", "Clean", "Fresh", "Install", "Test", "Dev", "Build", "External", "Routes", "Nodes" },
+        Draw = () =>
+        {
+            var loadLocal = C.LoadLocalFilesOnStartup;
+            if (ImGui.Checkbox("Load my local route/node files on startup", ref loadLocal))
+            {
+                C.LoadLocalFilesOnStartup = loadLocal;
+                C.Save();
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Off = start like a fresh install: only the routes/nodes built into the plugin are used,\n" +
+                                 "nothing is read from your Route/Node Save Locations, and saving routes/nodes is disabled\n" +
+                                 "so your real files can't be overwritten. Takes effect the next time the plugin loads.");
+
+            using (ImRaii.Disabled(!C.LoadLocalFilesOnStartup))
+            {
+                ImGui.Indent();
+                var loadExternal = C.LoadExternalRoutes;
+                if (ImGui.Checkbox("Load routes from the Route Save Location (overrides built-in)", ref loadExternal))
+                {
+                    C.LoadExternalRoutes = loadExternal;
+                    C.Save();
+                }
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Custom routes (99000+) and saved node files have their own switches and still load when this is off.");
+                ImGui.Unindent();
+            }
+
+            if (!IsReady || P.routeEditor == null)
+                return;
+
+            var sessionLocalOff = P.routeEditor.LocalFilesDisabled;
+            if (sessionLocalOff)
+                ImGuiEx.Text(new Vector4(1f, 0.5f, 0.5f, 1f), "This session: fresh install mode. Built-in data only, route/node saving is off.");
+            if (sessionLocalOff == C.LoadLocalFilesOnStartup)
+                ImGuiEx.Text(new Vector4(1f, 0.85f, 0.3f, 1f), "Reload the plugin to apply this change.");
+
+            if (sessionLocalOff)
+                return;
+
+            var report = P.routeEditor.LocalOnlyReport;
+            if (report.Count == 0)
+            {
+                ImGuiEx.Text(new Vector4(0.5f, 1f, 0.5f, 1f), "Your local files match the built-in data: a dev build ships everything you see.");
+                return;
+            }
+
+            ImGuiEx.Text(new Vector4(1f, 0.85f, 0.3f, 1f), $"{report.Count} route/node file(s) aren't in the build (someone running your dev build won't have them).");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Copy list"))
+                ImGui.SetClipboardText(string.Join("\n", report));
+
+            if (ImGui.TreeNode("Show list###LocalOnlyReport"))
+            {
+                var height = Math.Min(report.Count, 12) * ImGui.GetTextLineHeightWithSpacing() + 8;
+                using (ImRaii.Child("LocalOnlyReportChild", new Vector2(0, height), true))
+                {
+                    foreach (var line in report)
+                        ImGui.TextUnformatted(line);
+                }
+                ImGui.TreePop();
             }
         }
     };

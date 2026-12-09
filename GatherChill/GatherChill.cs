@@ -89,6 +89,7 @@ public sealed class GatherChill : IDalamudPlugin
 
         // The heavy part of startup (embedded JSON + Lumina sheets) runs off the game thread,
         // so loading the plugin no longer freezes a frame.
+        var loadLocalFiles = C.LoadLocalFilesOnStartup;
         var loadExternalRoutes = C.LoadExternalRoutes;
         var saveLocation = C.SaveLocation;
         var loadSavedNodes = C.LoadSavedNodes;
@@ -100,12 +101,24 @@ public sealed class GatherChill : IDalamudPlugin
             var loader = new GatheringRouteLoader();
             loader.LoadAllRoutes();
             loader.LoadAllNodes();
-            if (loadExternalRoutes)
-                loader.LoadRoutesFromDirectory(saveLocation);
-            // Custom routes (99000+) always load, they only exist as files
-            loader.LoadCustomRoutes(saveLocation);
-            if (loadSavedNodes)
-                loader.LoadSavedNodes(nodeSaveLocation);
+            loader.MarkEmbeddedBaseline();
+
+            if (loadLocalFiles)
+            {
+                if (loadExternalRoutes)
+                    loader.LoadRoutesFromDirectory(saveLocation);
+                // Custom routes (99000+) load even with external routes off
+                loader.LoadCustomRoutes(saveLocation);
+                if (loadSavedNodes)
+                    loader.LoadSavedNodes(nodeSaveLocation);
+                loader.BuildLocalOnlyReport();
+            }
+            else
+            {
+                // "Fresh install" test mode: only what's inside the dll, and no writing back to your folders
+                loader.LocalFilesDisabled = true;
+                IceLogging.Warning("Local route/node files are OFF (Settings > Route Editor Options). Only data built into the plugin was loaded, and route/node saving is disabled this session.");
+            }
 
             ExcelHelper.Init();
             BuildSheetInfo();

@@ -20,4 +20,11 @@ public partial class Config
     public bool AutoSaveRecordedNodes { get; set; } = true;
     /// <summary>Load node files from NodeSaveLocation on startup (over the embedded ones)</summary>
     public bool LoadSavedNodes { get; set; } = true;
+
+    /// <summary>
+    /// Master switch for startup: when off, nothing is read from SaveLocation / NodeSaveLocation (external routes,
+    /// custom routes, saved node files). The plugin only sees what's built into the dll, same as a fresh install.<br></br>
+    /// While off, the route/node savers won't write either, so a "clean" session can't overwrite your real files.
+    /// </summary>
+    public bool LoadLocalFilesOnStartup { get; set; } = false;
 }

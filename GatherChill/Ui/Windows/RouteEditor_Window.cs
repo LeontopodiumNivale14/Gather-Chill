@@ -47,6 +47,12 @@ namespace GatherChill.Ui.Windows
             PreviousTab = CurrentTab;
             CurrentTab = tabSelector.RouteSelector;
 
+            if (P.routeEditor.LocalFilesDisabled)
+            {
+                using (ImRaii.PushColor(ImGuiCol.Text, new Vector4(1f, 0.5f, 0.5f, 1f)))
+                    ImGui.TextWrapped("Fresh install mode: only built-in routes/nodes are loaded and nothing will be saved. Turn \"Load my local route/node files on startup\" back on in Settings and reload to edit.");
+            }
+
             if (Route_Editor.LastSavedAt != null)
             {
                 using (ImRaii.PushColor(ImGuiCol.Text, new Vector4(0.5f, 1f, 0.5f, 1f)))

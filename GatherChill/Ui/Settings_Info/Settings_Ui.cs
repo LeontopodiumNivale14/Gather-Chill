@@ -135,10 +135,11 @@ public static partial class SettingsUi
         Post_ReturnPoint,
 
         // Route Editor
+        Startup_LocalFiles,
         Route_SaveLoc,
+        Node_SaveLoc,
         Route_UpdateAll,
         LoadExternal,
-        Node_SaveLoc,
         Node_Recording
     };
 

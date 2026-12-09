@@ -33,6 +33,24 @@ namespace GatherChill.GatheringInfo
         /// </summary>
         public int RoutesVersion { get; private set; }
 
+        /// <summary>
+        /// True when startup skipped your local route/node folders ("fresh install" test).<br></br>
+        /// Nothing is written to disk while this is set, so a clean session can't overwrite your real files.
+        /// </summary>
+        public bool LocalFilesDisabled { get; set; }
+
+        // Hashes of the built-in (embedded) data, taken before any local files load,
+        // so we can tell which local files add to or differ from what a dev build ships.
+        private readonly Dictionary<uint, int> _embeddedRouteHashes = new();
+        private readonly Dictionary<uint, int> _embeddedTerritoryHashes = new();
+        private readonly Dictionary<uint, int> _embeddedLocationCounts = new();
+
+        /// <summary>
+        /// Local data that is NOT inside the dll: anything listed here is missing for someone running your build.<br></br>
+        /// Filled once at startup (empty when local files are off).
+        /// </summary>
+        public List<string> LocalOnlyReport { get; private set; } = new();
+
         private static readonly JsonSerializerOptions _readOptions = new()
         {
             PropertyNameCaseInsensitive = true,
@@ -416,6 +434,12 @@ namespace GatherChill.GatheringInfo
 
         public void SaveRoute(GatheringRoute route, string outputDirectory)
         {
+            if (WriteBlocked($"route {route.RouteId}"))
+            {
+                Routes[route.RouteId] = route; // keep the edit in memory for this session
+                return;
+            }
+
             if (route.IsCustom)
             {
                 SaveCustomRoute(route, outputDirectory);
@@ -458,6 +482,9 @@ namespace GatherChill.GatheringInfo
         /// </summary>
         public bool SaveTerritory(TerritoryNodes territory, string outputDirectory)
         {
+            if (WriteBlocked($"territory {territory.TerritoryId}"))
+                return false;
+
             if (!ExpansionNames.TryGetValue(territory.ExpansionId, out var expansionFolder))
             {
                 PluginLog.Error($"Territory {territory.TerritoryId} has unknown expansionId {territory.ExpansionId}, NOT saved");
@@ -510,6 +537,100 @@ namespace GatherChill.GatheringInfo
         {
             var invalid = Path.GetInvalidFileNameChars();
             return string.Join("_", name.Split(invalid, StringSplitOptions.RemoveEmptyEntries)).TrimEnd('.');
+        }
+
+        // Local files vs what's built into the dll
+
+        private bool _warnedWriteBlocked;
+
+        private bool WriteBlocked(string what)
+        {
+            if (!LocalFilesDisabled)
+                return false;
+
+            if (!_warnedWriteBlocked)
+            {
+                IceLogging.Warning($"Not saving {what}: local files are off this session (fresh install test). Turn \"Load my local route/node files on startup\" back on and reload to save again.");
+                _warnedWriteBlocked = true;
+            }
+            else
+            {
+                IceLogging.Verbose($"Not saving {what}: local files are off this session");
+            }
+            return true;
+        }
+
+        // Compare without lastUpdated, so re-saving an unchanged route doesn't count as a change
+        private static int RouteHash(GatheringRoute route)
+        {
+            var node = JsonSerializer.SerializeToNode(route, _writeOptions) as System.Text.Json.Nodes.JsonObject;
+            node?.Remove("lastUpdated");
+            return StringComparer.Ordinal.GetHashCode(node?.ToJsonString() ?? string.Empty);
+        }
+
+        private static int TerritoryHash(TerritoryNodes territory)
+            => StringComparer.Ordinal.GetHashCode(JsonSerializer.Serialize(territory, _writeOptions));
+
+        private static int LocationCount(TerritoryNodes territory) => territory.Nodes.Sum(n => n.Locations.Count);
+
+        /// <summary>
+        /// Call right after LoadAllRoutes / LoadAllNodes, before any local folder is read.
+        /// </summary>
+        public void MarkEmbeddedBaseline()
+        {
+            _embeddedRouteHashes.Clear();
+            _embeddedTerritoryHashes.Clear();
+            _embeddedLocationCounts.Clear();
+
+            foreach (var (id, route) in Routes)
+                _embeddedRouteHashes[id] = RouteHash(route);
+
+            foreach (var (id, territory) in Territories)
+            {
+                _embeddedTerritoryHashes[id] = TerritoryHash(territory);
+                _embeddedLocationCounts[id] = LocationCount(territory);
+            }
+        }
+
+        /// <summary>
+        /// After the local folders have loaded: lists every route/zone where your files add to or differ from the built-in data.<br></br>
+        /// Those are exactly what someone else running your build won't have until the files are in GatheringRoutes/ and you rebuild.
+        /// </summary>
+        public void BuildLocalOnlyReport()
+        {
+            var report = new List<string>();
+
+            foreach (var (id, route) in Routes.OrderBy(r => r.Key))
+            {
+                var label = route.IsCustom ? $"Custom route {id} ({route.Name})" : $"Route {id} ({route.ZoneName})";
+                if (!_embeddedRouteHashes.TryGetValue(id, out var embeddedHash))
+                    report.Add($"{label}: only in your local files");
+                else if (embeddedHash != RouteHash(route))
+                    report.Add($"{label}: your local file differs from the built-in one");
+            }
+
+            foreach (var (id, territory) in Territories.OrderBy(t => t.Key))
+            {
+                var label = $"Nodes {id} ({territory.ZoneName})";
+                if (!_embeddedTerritoryHashes.TryGetValue(id, out var embeddedHash))
+                    report.Add($"{label}: only in your local files ({LocationCount(territory)} locations)");
+                else if (embeddedHash != TerritoryHash(territory))
+                    report.Add($"{label}: your local file differs ({LocationCount(territory)} locations local vs {_embeddedLocationCounts[id]} built-in)");
+            }
+
+            LocalOnlyReport = report;
+
+            if (report.Count == 0)
+            {
+                IceLogging.Info("Local route/node files match the built-in data: a dev build ships everything you see.");
+                return;
+            }
+
+            IceLogging.Warning($"{report.Count} route/node file(s) are only on this PC or differ from the built-in data (a dev build won't have these). Full list: Settings > Route Editor Options.");
+            foreach (var line in report.Take(50))
+                IceLogging.Info($"  {line}");
+            if (report.Count > 50)
+                IceLogging.Info($"  ...and {report.Count - 50} more");
         }
 
         /// <summary>

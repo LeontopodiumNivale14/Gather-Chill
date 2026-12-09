@@ -14,6 +14,7 @@ namespace GatherChill.Ui.RouteWindowTabs
         public static void Draw()
         {
             ImGui.Text($"Current Route: {C.SaveLocation}");
+            ImGui.Text($"Current Nodes: {C.NodeSaveLocation}");
 
             if (ImGui.Button("Browse for Export Folder"))
             {
@@ -35,7 +36,8 @@ namespace GatherChill.Ui.RouteWindowTabs
                     if (success && !string.IsNullOrEmpty(path))
                     {
                         C.NodeSaveLocation = path;
-                        PluginLog.Information($"Export path set to: {path}");
+                        C.Save(); // wasn't saved before, so this folder was forgotten on reload
+                        PluginLog.Information($"Node path set to: {path}");
                     }
                 });
             }
