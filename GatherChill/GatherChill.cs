@@ -102,6 +102,8 @@ public sealed class GatherChill : IDalamudPlugin
             loader.LoadAllNodes();
             if (loadExternalRoutes)
                 loader.LoadRoutesFromDirectory(saveLocation);
+            // Custom routes (99000+) always load, they only exist as files
+            loader.LoadCustomRoutes(saveLocation);
             if (loadSavedNodes)
                 loader.LoadSavedNodes(nodeSaveLocation);
 

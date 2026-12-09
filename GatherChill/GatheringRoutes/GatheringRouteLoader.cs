@@ -20,6 +20,19 @@ namespace GatherChill.GatheringInfo
 
         private const float SamePositionTolerance = 0.1f;
 
+        /// <summary>
+        /// Custom routes live in their own folder under the route save location
+        /// </summary>
+        public const string CustomFolderName = "Custom Routes";
+
+        // Where each custom route was loaded from/saved to, so a rename can remove the old file
+        private readonly Dictionary<uint, string> _customRouteFiles = new();
+
+        /// <summary>
+        /// Goes up whenever routes are added or removed (custom create/delete/load), so cached route lists know to rebuild
+        /// </summary>
+        public int RoutesVersion { get; private set; }
+
         private static readonly JsonSerializerOptions _readOptions = new()
         {
             PropertyNameCaseInsensitive = true,
@@ -94,9 +107,14 @@ namespace GatherChill.GatheringInfo
 
             var files = Directory.GetFiles(directory, "*.json", SearchOption.AllDirectories);
             int loaded = 0, overridden = 0;
+            var customDir = GetCustomRouteDirectory(directory) + Path.DirectorySeparatorChar;
 
             foreach (var filePath in files)
             {
+                // Custom routes are loaded by LoadCustomRoutes (even when external routes are off)
+                if (filePath.StartsWith(customDir, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 try
                 {
                     var json = File.ReadAllText(filePath);
@@ -119,6 +137,156 @@ namespace GatherChill.GatheringInfo
             }
 
             IceLogging.Info($"Loaded {loaded} external routes, {overridden} overrides from {directory}");
+        }
+
+        // Custom Routes
+
+        public static string GetCustomRouteDirectory(string saveDirectory) => Path.Combine(saveDirectory, CustomFolderName);
+
+        /// <summary>
+        /// Loads every custom route from {saveDirectory}/Custom Routes.<br></br>
+        /// Anything with an id below 99000 is skipped, so a custom file can never replace a game route.
+        /// </summary>
+        public void LoadCustomRoutes(string saveDirectory)
+        {
+            if (string.IsNullOrWhiteSpace(saveDirectory))
+                return;
+
+            var dir = GetCustomRouteDirectory(saveDirectory);
+            if (!Directory.Exists(dir))
+            {
+                IceLogging.Verbose($"No custom route folder yet: {dir}");
+                return;
+            }
+
+            int loaded = 0;
+            foreach (var filePath in Directory.GetFiles(dir, "*.json", SearchOption.TopDirectoryOnly))
+            {
+                try
+                {
+                    var route = JsonSerializer.Deserialize<GatheringRoute>(File.ReadAllText(filePath), _readOptions);
+                    if (route == null)
+                        continue;
+
+                    if (!route.IsCustom)
+                    {
+                        IceLogging.Warning($"{filePath}: custom route id {route.RouteId} is below {GatheringRoute.CustomRouteIdStart}, skipping");
+                        continue;
+                    }
+
+                    if (_customRouteFiles.ContainsKey(route.RouteId))
+                    {
+                        IceLogging.Warning($"{filePath}: duplicate custom route id {route.RouteId}, skipping");
+                        continue;
+                    }
+
+                    route.NodeIds ??= new();
+                    Routes[route.RouteId] = route;
+                    _customRouteFiles[route.RouteId] = filePath;
+                    loaded++;
+                }
+                catch (Exception ex)
+                {
+                    IceLogging.Error($"Failed to load custom route {filePath}: {ex.Message}");
+                }
+            }
+
+            RoutesVersion++;
+            IceLogging.Info($"Loaded {loaded} custom routes from {dir}");
+        }
+
+        /// <summary>
+        /// Next unused id from 99000 up
+        /// </summary>
+        public uint NextCustomRouteId()
+        {
+            var id = GatheringRoute.CustomRouteIdStart;
+            while (Routes.ContainsKey(id))
+                id++;
+            return id;
+        }
+
+        /// <summary>
+        /// Makes a new, empty custom route (in memory only, call SaveRoute to write it)
+        /// </summary>
+        public GatheringRoute CreateCustomRoute(uint territoryId, string zoneName, ExpansionIds expansionId, Job job, string? author)
+        {
+            var id = NextCustomRouteId();
+            var route = new GatheringRoute
+            {
+                RouteId = id,
+                Name = $"Custom Route {id}",
+                TerritoryId = territoryId,
+                ZoneName = zoneName ?? "Unknown",
+                PlaceName = zoneName ?? "Unknown",
+                ExpansionId = expansionId,
+                GatheringJobId = job,
+                NodeIds = new(),
+                NodeGroups = new(),
+                // Chains run in stop order, so one group is enough to start with
+                GroupCount = 1,
+                Author = author,
+            };
+
+            Routes[id] = route;
+            RoutesVersion++;
+            return route;
+        }
+
+        public List<GatheringRoute> GetCustomRoutes() => Routes.Values.Where(r => r.IsCustom).OrderBy(r => r.RouteId).ToList();
+
+        /// <summary>
+        /// Removes a custom route and its file. Game routes are never touched.
+        /// </summary>
+        public bool DeleteCustomRoute(uint routeId)
+        {
+            if (routeId < GatheringRoute.CustomRouteIdStart || !Routes.Remove(routeId))
+                return false;
+
+            if (_customRouteFiles.Remove(routeId, out var path))
+            {
+                try
+                {
+                    if (File.Exists(path))
+                        File.Delete(path);
+                }
+                catch (Exception ex)
+                {
+                    IceLogging.Error($"Couldn't delete custom route file {path}: {ex.Message}");
+                }
+            }
+
+            RoutesVersion++;
+            IceLogging.Info($"Deleted custom route {routeId}");
+            return true;
+        }
+
+        /// <summary>
+        /// {saveDirectory}/Custom Routes/{id} - {name}.json. Renaming the route removes the file under the old name.
+        /// </summary>
+        private void SaveCustomRoute(GatheringRoute route, string outputDirectory)
+        {
+            var dir = GetCustomRouteDirectory(outputDirectory);
+            Directory.CreateDirectory(dir);
+            SnapshotGroups(route);
+
+            var name = string.IsNullOrWhiteSpace(route.Name) ? "Custom Route" : SanitizeName(route.Name);
+            var filePath = Path.Combine(dir, $"{route.RouteId} - {name}.json");
+
+            route.LastUpdated = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+            File.WriteAllText(filePath, JsonSerializer.Serialize(route, _writeOptions));
+
+            if (_customRouteFiles.TryGetValue(route.RouteId, out var oldPath)
+                && !string.Equals(oldPath, filePath, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(oldPath))
+            {
+                try { File.Delete(oldPath); }
+                catch (Exception ex) { IceLogging.Error($"Couldn't remove old custom route file {oldPath}: {ex.Message}"); }
+            }
+
+            _customRouteFiles[route.RouteId] = filePath;
+            Routes[route.RouteId] = route;
+            IceLogging.Verbose($"Saved custom route {route.RouteId} -> {filePath}");
         }
 
         // Loading Nodes (one file per territory)
@@ -248,6 +416,14 @@ namespace GatherChill.GatheringInfo
 
         public void SaveRoute(GatheringRoute route, string outputDirectory)
         {
+            if (route.IsCustom)
+            {
+                SaveCustomRoute(route, outputDirectory);
+                return;
+            }
+
+            SnapshotGroups(route);
+
             if (!ExpansionNames.TryGetValue(route.ExpansionId, out var expansionFolder))
             {
                 IceLogging.Error($"Route {route.RouteId} has unknown expansionId {route.ExpansionId}");
@@ -430,6 +606,47 @@ namespace GatherChill.GatheringInfo
             }
 
             return result;
+        }
+
+        // Node groups (per route)
+
+        /// <summary>
+        /// The node's group in this route. Falls back to the node file's old shared GroupId when the route has no entry yet.
+        /// </summary>
+        public int GetGroup(GatheringRoute route, GatheringNode node)
+            => route.NodeGroups != null && route.NodeGroups.TryGetValue(node.NodeId, out var group) ? group : node.GroupId;
+
+        public int GetGroup(GatheringRoute route, uint nodeId)
+        {
+            if (route.NodeGroups != null && route.NodeGroups.TryGetValue(nodeId, out var group))
+                return group;
+            return GetNode(route.TerritoryId, nodeId)?.GroupId ?? 0;
+        }
+
+        /// <summary>
+        /// Sets the node's group for this route only. Other routes using the same node are untouched.
+        /// </summary>
+        public void SetGroup(GatheringRoute route, uint nodeId, int group)
+        {
+            route.NodeGroups ??= new();
+            route.NodeGroups[nodeId] = group;
+        }
+
+        /// <summary>
+        /// Copies the current (possibly fallback) group of every node into the route, so the route file carries its own groups from now on.<br></br>
+        /// Also drops entries for nodes no longer in the route.
+        /// </summary>
+        private void SnapshotGroups(GatheringRoute route)
+        {
+            route.NodeGroups ??= new();
+            foreach (var nodeId in route.NodeIds)
+            {
+                if (!route.NodeGroups.ContainsKey(nodeId))
+                    route.NodeGroups[nodeId] = GetGroup(route, nodeId);
+            }
+
+            foreach (var stale in route.NodeGroups.Keys.Where(id => !route.NodeIds.Contains(id)).ToList())
+                route.NodeGroups.Remove(stale);
         }
 
         public bool ContainsSpecificNode(GatheringRoute route, uint nodeId, Vector3 position)

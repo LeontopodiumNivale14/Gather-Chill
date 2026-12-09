@@ -8,9 +8,24 @@ namespace GatherChill.GatheringInfo
     public class GatheringRoute
     {
         /// <summary>
+        /// Custom (hand made) routes start here, well above any game gathering point id, so the two can never collide
+        /// </summary>
+        public const uint CustomRouteIdStart = 99000;
+
+        /// <summary>
         /// Route/KeyId 
         /// </summary>
         public uint RouteId { get; set; }
+        /// <summary>
+        /// Display name for custom routes (e.g. "MIN: Lightning chain"). Game routes leave this empty, and it isn't written for them.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Name { get; set; }
+        /// <summary>
+        /// True for routes made with "New Custom Route" (RouteId 99000+). These have no game sheet data behind them.
+        /// </summary>
+        [JsonIgnore]
+        public bool IsCustom => RouteId >= CustomRouteIdStart;
         /// <summary>
         /// TerritoryID associated with the route
         /// </summary>
@@ -45,6 +60,13 @@ namespace GatherChill.GatheringInfo
         public List<uint> NodeIds { get; set; } = new();
         public bool RequiresFlying { get; set; } = false;
         public int GroupCount { get; set; } = 3;
+        /// <summary>
+        /// Which group each node is in, for this route only (nodeId -> group).<br></br>
+        /// Nodes missing here fall back to the node file's GroupId (the old shared value), so older routes behave the same.<br></br>
+        /// Use GatheringRouteLoader.GetGroup / SetGroup rather than reading this directly.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<uint, int>? NodeGroups { get; set; }
         public string Author { get; set; }
         public string LastUpdated { get; set; }
         public bool TimedNode { get; set; } = false;
@@ -98,6 +120,9 @@ namespace GatherChill.GatheringInfo
 
     public class GatheringNode
     {
+        /// <summary>
+        /// Legacy: groups now live on each route (GatheringRoute.NodeGroups). Only read as the fallback for routes saved before that.
+        /// </summary>
         public int GroupId { get; set; } = 0;
         public uint NodeId { get; set; }
         public List<NodeLocation> Locations { get; set; } = new();

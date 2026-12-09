@@ -345,9 +345,10 @@ namespace GatherChill.Scheduler.Tasks
 
                 // GetNodes follows route.NodeIds order, OrderBy is stable so the order within a group is the same as before
                 GatherRoute.Clear();
-                GatherRoute.AddRange(P.routeEditor.GetNodes(route).OrderBy(n => n.GroupId));
+                // Groups are per route now (falls back to the node file's old GroupId)
+                GatherRoute.AddRange(P.routeEditor.GetNodes(route).OrderBy(n => P.routeEditor.GetGroup(route, n)));
 
-                var order = string.Join(", ", GatherRoute.Select(n => $"{n.NodeId} (G{n.GroupId})"));
+                var order = string.Join(", ", GatherRoute.Select(n => $"{n.NodeId} (G{P.routeEditor.GetGroup(route, n)})"));
                 IceLogging.Verbose($"GatherRoute order: {order}", tag);
             }
 

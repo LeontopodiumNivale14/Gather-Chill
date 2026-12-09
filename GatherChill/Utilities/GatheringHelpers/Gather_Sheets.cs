@@ -677,6 +677,9 @@ public static partial class Gather_Util
                 };
             }
 
+            // THESE ONLY APPLY TO DIADEM
+            // Becuase there were 2 earlier versions of the zone that aren't accessable anymore
+            // And... they still exist? For some reason
             if (BlacklistTerritories.Contains(mapInfo.TerritoryId))
                 continue;
 

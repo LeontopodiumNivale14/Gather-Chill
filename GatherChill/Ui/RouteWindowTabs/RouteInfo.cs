@@ -84,6 +84,8 @@ internal class RouteInfo
                     Route_Editor.UpdateRoute(row.RouteId);
                 }
             }
+            if (row.RouteInfo is { IsCustom: true } custom && ImGui.IsItemHovered())
+                ImGui.SetTooltip($"Custom route: {custom.Name}\n{custom.NodeIds.Count} stop(s)");
         }
     }
     public sealed class Position : Column<RouteItem>
@@ -248,7 +250,7 @@ internal class RouteInfo
                 return;
 
             var nodes = P.routeEditor.GetNodes(route);
-            var maxGroupId = nodes.Count > 0 ? nodes.Max(x => x.GroupId) : 0;
+            var maxGroupId = nodes.Count > 0 ? nodes.Max(x => P.routeEditor.GetGroup(route, x)) : 0;
 
             ImGui.BeginTooltip();
 
@@ -296,8 +298,10 @@ internal class RouteInfo
             return base.DrawFilter();
         }
 
+        // Custom routes aren't in the sheets, so their items come from their stops (in gathering order)
         private static IReadOnlyList<uint> GetItemIds(RouteItem row)
-            => row.GatherPoint?.ItemIds ?? [];
+            => row.GatherPoint?.ItemIds
+               ?? (row.RouteInfo is { IsCustom: true } custom ? Custom_RouteEditor.GetOrderedItems(custom) : []);
 
         public override string ToName(RouteItem row)
         {

@@ -54,13 +54,20 @@ namespace GatherChill.Ui.RouteWindowTabs
 
         public static void Draw()
         {
+            Custom_RouteEditor.DrawToolbar();
+            ImGui.Separator();
+
             if (P.routeEditor.Routes.TryGetValue(SelectedRoute, out var routeInfo))
             {
-                ImGui.Text($"Route: {SelectedRoute}");
+                ImGui.Text(routeInfo.IsCustom ? $"Custom Route: {Custom_RouteEditor.Label(routeInfo)}" : $"Route: {SelectedRoute}");
                 if (ImGui.Button("Save Route"))
                 {
                     LastSavedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-                    P.routeEditor.SaveRoute(routeInfo, C.SaveLocation);
+                    // Custom routes can record new node positions while you add stops, so save the zone's node file too
+                    if (routeInfo.IsCustom)
+                        SaveRouteAndNodes(routeInfo);
+                    else
+                        P.routeEditor.SaveRoute(routeInfo, C.SaveLocation);
                 }
                 ImGui.SameLine();
                 if (ImGui.Button("Stop Current"))
@@ -135,13 +142,20 @@ namespace GatherChill.Ui.RouteWindowTabs
 
                 if (ImGui.BeginTabBar("Route Editor: Route Selection"))
                 {
+                    if (routeInfo.IsCustom && ImGui.BeginTabItem("Custom Route"))
+                    {
+                        Custom_RouteEditor.Draw(routeInfo);
+                        ImGui.EndTabItem();
+                    }
+
                     if (ImGui.BeginTabItem("Details"))
                     {
                         RouteDetails(routeInfo);
                         ImGui.EndTabItem();
                     }
 
-                    if (ImGui.BeginTabItem("Item Info"))
+                    // Item Info is built from the game sheets, which custom routes aren't in (the Custom Route tab shows their items)
+                    if (!routeInfo.IsCustom && ImGui.BeginTabItem("Item Info"))
                     {
                         ItemDetails(routeInfo);
                         ImGui.EndTabItem();
@@ -159,6 +173,7 @@ namespace GatherChill.Ui.RouteWindowTabs
             else
             {
                 ImGui.Text("Tehe not loaded");
+                ImGui.TextDisabled("Pick a route from the Route Selector, or make one with \"New Custom Route\" above.");
             }
         }
 
@@ -426,8 +441,8 @@ namespace GatherChill.Ui.RouteWindowTabs
                     {
                         if (ImGui.Button("-Group"))
                         {
-                            foreach (var node in nodes.Where(n => n.GroupId == routeInfo.GroupCount - 1))
-                                node.GroupId = routeInfo.GroupCount - 2;
+                            foreach (var node in nodes.Where(n => P.routeEditor.GetGroup(routeInfo, n) == routeInfo.GroupCount - 1))
+                                P.routeEditor.SetGroup(routeInfo, node.NodeId, routeInfo.GroupCount - 2);
                             routeInfo.GroupCount--;
                         }
                     }
@@ -453,8 +468,8 @@ namespace GatherChill.Ui.RouteWindowTabs
                         selectedLocationIndex = 0;
                     }
 
-                    // Group the nodes by GroupId first so we know the position within each group
-                    var groupedNodes = Enumerable.Range(0, routeInfo.GroupCount).Select(gId => (gId, nodes: nodes.Where(n => n.GroupId == gId).ToList()));
+                    // Group the nodes by this route's groups first so we know the position within each group
+                    var groupedNodes = Enumerable.Range(0, routeInfo.GroupCount).Select(gId => (gId, nodes: nodes.Where(n => P.routeEditor.GetGroup(routeInfo, n) == gId).ToList()));
 
                     foreach (var (groupId, locationsList) in groupedNodes)
                     {
@@ -474,7 +489,7 @@ namespace GatherChill.Ui.RouteWindowTabs
                                 {
                                     var node = nodes.FirstOrDefault(n => n.NodeId == _draggedNodeId);
                                     if (node != null)
-                                        node.GroupId = groupId;
+                                        P.routeEditor.SetGroup(routeInfo, node.NodeId, groupId);
                                     _draggedNodeId = 0;
                                 }
                             }
@@ -527,7 +542,8 @@ namespace GatherChill.Ui.RouteWindowTabs
                                 var idx = nodes.IndexOf(nodeGroup);
                                 // Find the previous node in the same group
                                 var prevIdx = idx - 1;
-                                while (prevIdx >= 0 && nodes[prevIdx].GroupId != nodeGroup.GroupId)
+                                var group = P.routeEditor.GetGroup(routeInfo, nodeGroup);
+                                while (prevIdx >= 0 && P.routeEditor.GetGroup(routeInfo, nodes[prevIdx]) != group)
                                     prevIdx--;
 
                                 if (prevIdx >= 0)
@@ -539,7 +555,8 @@ namespace GatherChill.Ui.RouteWindowTabs
                                 var idx = nodes.IndexOf(nodeGroup);
                                 // Find the next node in the same group
                                 var nextIdx = idx + 1;
-                                while (nextIdx < nodes.Count && nodes[nextIdx].GroupId != nodeGroup.GroupId)
+                                var group = P.routeEditor.GetGroup(routeInfo, nodeGroup);
+                                while (nextIdx < nodes.Count && P.routeEditor.GetGroup(routeInfo, nodes[nextIdx]) != group)
                                     nextIdx++;
 
                                 if (nextIdx < nodes.Count)

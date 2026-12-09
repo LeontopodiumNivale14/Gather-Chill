@@ -68,6 +68,9 @@ internal static class NodeRecorder
 
             var zone = Get(route.TerritoryId, route.ZoneName, route.ExpansionId);
             zone.NodeIds.UnionWith(route.NodeIds);
+            // Custom routes reuse the zone's game nodes, so they'd only show up as duplicate groups in the Node Editor
+            if (route.IsCustom)
+                continue;
             if (!zone.RouteIds.Contains(route.RouteId))
                 zone.RouteIds.Add(route.RouteId);
         }

@@ -35,6 +35,8 @@ namespace GatherChill.Ui.Windows
         private RouteInfo.RouteTable? RouteTable = null;
         private List<RouteInfo.RouteItem> TableItems = [];
         private int ItemCount = 0;
+        // Rebuild the table when routes are added/removed (custom routes)
+        private int TableRoutesVersion = -1;
 
 
         public override void Draw()
@@ -57,6 +59,11 @@ namespace GatherChill.Ui.Windows
                 {
                     try
                     {
+                        if (RouteTable != null && TableRoutesVersion != P.routeEditor.RoutesVersion)
+                        {
+                            RouteTable = null;
+                            TableItems = [];
+                        }
                         if (RouteTable == null && P.routeEditor.Routes.Count > 0)
                         {
                             foreach (var route in P.routeEditor.Routes)
@@ -66,6 +73,7 @@ namespace GatherChill.Ui.Windows
                             }
                             ItemCount = TableItems.Count();
                             RouteTable = new(TableItems);
+                            TableRoutesVersion = P.routeEditor.RoutesVersion;
                         }
                         ImGui.Text($"Count: {ItemCount:N0}");
                         if (RouteTable != null)
