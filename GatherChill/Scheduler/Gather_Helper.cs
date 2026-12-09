@@ -3,6 +3,7 @@ using ECommons.Throttlers;
 using GatherChill.ConfigFiles;
 using GatherChill.Enums;
 using GatherChill.Utilities.GatheringHelpers;
+using GatherChill.Utilities.GatheringHelpers.GatherListUtils;
 using GatherChill.Utilities.Utility;
 using System.Collections.Generic;
 
@@ -236,6 +237,75 @@ namespace GatherChill.Scheduler
             var found = GetRoutes(itemId).Count != 0;
             OnlyJob = previous;
             return found;
+        }
+
+        #endregion
+
+        #region IPC Info
+
+        // Set every frame by Task_Wait, so GetStatus can tell we're waiting on a timed node
+        public static DateTime WaitSeenAt = DateTime.MinValue;
+
+        /// <summary>
+        /// The item's usable routes, each with a node position and its next uptimes (UTC). Regular routes get one row
+        /// from DateTime.MinValue to MaxValue, timed ones a row per window, soonest first.
+        /// </summary>
+        public static List<(uint RouteId, bool Timed, uint TerritoryId, Vector3 Position, DateTime OpensAt, DateTime ClosesAt)> RouteWindows(uint itemId, int windows)
+        {
+            var result = new List<(uint, bool, uint, Vector3, DateTime, DateTime)>();
+            windows = Math.Clamp(windows, 1, 10);
+            var now = DateTime.UtcNow;
+            var day = Utils.EorzeaMinutesToReal(Utils.EorzeaMinutesPerDay);
+
+            foreach (var routeId in GetRoutes(GatherList_Util.ResolveGatherItemId(itemId)))
+            {
+                if (!Gather_Util.Sheet_RouteInfo.TryGetValue(routeId, out var info) || P.routeEditor.GetRoute(routeId) is not { AetheryteId: not 0 } route)
+                    continue;
+
+                var position = P.routeEditor.GetNodes(route).SelectMany(x => x.Locations).Select(x => x.Position).FirstOrDefault();
+                if (info.Kind == GatherNodeKind.Regular || info.TimedInfo.Count == 0)
+                {
+                    result.Add((routeId, false, info.TerritoryId, position, DateTime.MinValue, DateTime.MaxValue));
+                    continue;
+                }
+
+                var upcoming = new List<(DateTime Opens, DateTime Closes)>();
+                foreach (var window in info.TimedInfo)
+                {
+                    var opens = window.IsUp() ? now - (window.DurationReal - window.TimeUntilEnd()) : now + window.TimeUntilStart();
+                    for (var i = 0; i < windows; i++)
+                        upcoming.Add((opens + day * i, opens + day * i + window.DurationReal));
+                }
+
+                foreach (var (opens, closes) in upcoming.OrderBy(x => x.Opens).Take(windows))
+                    result.Add((routeId, true, info.TerritoryId, position, opens, closes));
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// The run's state and route, plus when the next timed node opens if Task_Wait is waiting on one,
+        /// and when the current timed route's window closes. Times are UTC, MinValue when they don't apply.
+        /// </summary>
+        public static (int State, uint ItemId, uint RouteId, bool AtNode, DateTime WaitingUntil, DateTime WindowClosesAt) Status()
+        {
+            var now = DateTime.UtcNow;
+            var waitingUntil = DateTime.MinValue;
+            if (State != IceState.Idle && now - WaitSeenAt < TimeSpan.FromSeconds(2))
+            {
+                AnyTimedNodes(out _, out var nextUp);
+                waitingUntil = nextUp is { } wait ? now + wait : DateTime.MaxValue;
+            }
+
+            var closesAt = DateTime.MinValue;
+            if (GatherRoute.routeId != 0 && Gather_Util.Sheet_RouteInfo.TryGetValue(GatherRoute.routeId, out var info) && info.Kind != GatherNodeKind.Regular)
+            {
+                foreach (var window in info.TimedInfo.Where(x => x.IsUp()))
+                    closesAt = now + window.TimeUntilEnd();
+            }
+
+            return ((int)State, GatherRoute.itemId, GatherRoute.routeId, Svc.Condition[ConditionFlag.Gathering], waitingUntil, closesAt);
         }
 
         #endregion

@@ -18,6 +18,7 @@ namespace GatherChill.Scheduler.Tasks
 
         private static bool WaitForTimer()
         {
+            Gather_Helper.WaitSeenAt = DateTime.UtcNow;
             if (!EzThrottler.Throttle("Timer Check", 1000))
                 return false;
 
@@ -26,6 +27,7 @@ namespace GatherChill.Scheduler.Tasks
             if (Gather_Helper.AnyTimedNodes(out _, out var nextUp))
             {
                 IceLogging.Verbose("We have a timed node that is up woo! We're gonna start the process again and check to see which to gather", tag);
+                Gather_Helper.WaitSeenAt = DateTime.MinValue;
                 Gather_Helper.State = IceState.Start;
                 return true;
             }
