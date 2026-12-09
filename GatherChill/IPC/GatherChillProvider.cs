@@ -14,7 +14,7 @@ namespace GatherChill.IPC;
 /// </summary>
 public class GatherChillProvider
 {
-    private const int Version = 6;
+    private const int Version = 7;
 
     public GatherChillProvider() => EzIPC.Init(this, "GatherChill");
 
@@ -34,6 +34,30 @@ public class GatherChillProvider
     /// </summary>
     [EzIPC]
     public bool CanGather(uint itemId) => GatherList_Util.CanGather(itemId);
+
+    /// <summary>
+    /// Items the current run (gather list or job) still needs, and how many. Empty while idle.
+    /// </summary>
+    [EzIPC]
+    public (uint ItemId, int Remaining)[] GetProgress()
+        => Gather_Helper.ItemProgress.Where(x => !x.IsComplete).Select(x => (x.ItemId, x.Remaining)).ToArray();
+
+    /// <summary>
+    /// Routes Gather n Chill would use for an item, with the next <paramref name="windows"/> uptimes (UTC) of the
+    /// timed ones. Regular routes are always up, so they come back as DateTime.MinValue to MaxValue.
+    /// </summary>
+    [EzIPC]
+    public (uint RouteId, bool Timed, uint TerritoryId, Vector3 Position, DateTime OpensAt, DateTime ClosesAt)[] GetRouteWindows(uint itemId, int windows)
+        => Gather_Helper.RouteWindows(itemId, windows).ToArray();
+
+    /// <summary>
+    /// State is the scheduler state (0 idle, 1 start, 2 teleport, 3 gather, 4 manual gather). WaitingUntil is when the
+    /// next timed node opens while it waits for one, WindowClosesAt when the timed route it's going for closes (UTC).
+    /// Both are DateTime.MinValue otherwise.
+    /// </summary>
+    [EzIPC]
+    public (int State, uint ItemId, uint RouteId, bool AtNode, DateTime WaitingUntil, DateTime WindowClosesAt) GetStatus()
+        => Gather_Helper.Status();
 
     #endregion
 
