@@ -16,7 +16,7 @@ internal class Table_GatherLog
     public class Gatherables
     {
         public uint ItemId { get; set; } = 0;
-        public ItemClass ItemInfo => Gather_Util.Sheet_ItemInfo[ItemId];
+        public ItemEntry ItemInfo => Gather_Util.Sheet_ItemInfo[ItemId];
         public List<uint> RouteList => ItemInfo.RouteInfo;
         public uint Icon => ItemInfo.IconId;
         public string Name => ItemInfo.Name;

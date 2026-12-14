@@ -193,6 +193,60 @@ namespace GatherChill.Scheduler.Tasks
             return false;
         }
 
+        public static unsafe bool EnterElysion()
+        {
+            const string tag = "Navmesh: Entering Elysion";
+            const uint UltimaThule = 960;
+            const uint EntryObjectId = 2013074;
+            const float interactDistance = 4;
+            var standPos = new Vector3(304.34f, 483.48f, 143.11f);
+
+            if (Player.Territory.RowId == ElysionTerritory)
+                return true;
+
+            if (Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51])
+                return false;
+
+            // Only our own prompt: an unrelated Yes/No (party invite etc.) must not be confirmed
+            if (DateTime.Now - elysionInteractedAt < TimeSpan.FromSeconds(10) && GenericHelpers.TryGetAddonMaster<SelectYesno>(out var yesNo) && yesNo.IsAddonReady)
+            {
+                if (EzThrottler.Throttle("Confirming Elysion travel"))
+                    yesNo.Yes();
+                return false;
+            }
+
+            var entry = Svc.Objects.FirstOrDefault(x => x.BaseId == EntryObjectId);
+            if (entry != null && Player.DistanceTo(entry) <= interactDistance)
+            {
+                if (P.navmesh.IsRunning())
+                    P.navmesh.Stop();
+
+                if (Player.Mounted)
+                {
+                    Utils.Dismount();
+                    return false;
+                }
+
+                if (EzThrottler.Throttle("Interacting with Elysion entry", 1000))
+                {
+                    IceLogging.Verbose("Interacting with the Elysion entry", tag);
+                    Utils.TargetgameObject(entry);
+                    Utils.InteractWithObject(entry);
+                    elysionInteractedAt = DateTime.Now;
+                }
+                return false;
+            }
+
+            if (!P.navmesh.IsReady() || P.navmesh.IsRunning())
+                return false;
+
+            if (EzThrottler.Throttle("Moving to Elysion Entry", 1000))
+            {
+                IceLogging.Verbose("We're not close enough to the elysion person, so we're queueing it up moving to", tag);
+                P.navmesh.PathfindAndMoveCloseTo(entry?.Position ?? standPos, true, interactDistance - 1);
+            }
+        }
+
         public static unsafe bool LeaveIdyllshire(uint aetherShard)
         {
             const string tag = "Navmesh: Using Aethernet";

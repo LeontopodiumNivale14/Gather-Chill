@@ -14,7 +14,7 @@ namespace GatherChill.Utilities.GatheringHelpers;
 
 public static partial class Gather_Util
 {
-    public class GatherPointInfo
+    public class GatherPointEntry
     {
         public Job Job { get; set; }
         public uint NodeType { get; set; }
@@ -29,7 +29,7 @@ public static partial class Gather_Util
         public int Radius { get; set; }
         public List<EorzeaTimeWindow> TimedInfo { get; set; } = new();
         public MapInfo Map { get; set; } = new();
-        public FolkloreInfo Folklore { get; set; } = new();
+        public FolkloreEntry Folklore { get; set; } = new();
         public GatherNodeKind Kind { get; set; } = GatherNodeKind.Regular;
         public uint RequiredItem { get; set; } = 0;
     }
@@ -96,14 +96,14 @@ public static partial class Gather_Util
             Utils.SetGatheringRing(TerritoryId, X, Y, Radius, tooltip);
         }
     }
-    public class IconInfo
+    public class IconEntry
     {
         public string Name { get; set; } = "";
         public uint IconId { get; set; } = 0;
         public uint SecondardaryId { get; set; } = 0;
         public IDalamudTextureWrap? Icon => Svc.Texture.GetFromGameIcon(IconId).GetWrapOrEmpty();
     }
-    public class ItemClass
+    public class ItemEntry
     {
         /// <summary>
         /// All the routeIds that are associated with this itemId
@@ -125,8 +125,20 @@ public static partial class Gather_Util
         // Timed Information Vs Normal Info
         public List<UptimeHelper.UptimeEntry> TimedSlots { get; set; } = new();
         public ExpansionIds Expansion { get; set; } = ExpansionIds.Unk;
-        public List<uint> NormalRoutes => GetRoutes(false);
-        public List<uint> TimedRoutes => GetRoutes(true);
+
+        // These get hit every frame by the UI, so they're worked out once and cached.
+        // The sheet build calls ResetRouteCache() when it's done, in case anything peeked early.
+        // Treat them as read-only, they're shared.
+        private List<uint>? _normalRoutes;
+        private List<uint>? _timedRoutes;
+        public List<uint> NormalRoutes => _normalRoutes ??= GetRoutes(false);
+        public List<uint> TimedRoutes => _timedRoutes ??= GetRoutes(true);
+
+        internal void ResetRouteCache()
+        {
+            _normalRoutes = null;
+            _timedRoutes = null;
+        }
 
         // Reducable Info
         public List<uint> ReducedFromItemIds { get; set; } = new();
@@ -139,8 +151,9 @@ public static partial class Gather_Util
             List<uint> territories = new();
             foreach (var route in RouteInfo)
             {
-                var routeInfo = Sheet_RouteInfo[route];
-                territories.AddIfNotExist(routeInfo.TerritoryId);
+                // TryGetValue so a stale route id can't throw in the middle of drawing
+                if (Sheet_RouteInfo.TryGetValue(route, out var routeInfo))
+                    territories.AddIfNotExist(routeInfo.TerritoryId);
             }
             return territories;
         }
@@ -162,7 +175,7 @@ public static partial class Gather_Util
             return result;
         }
     }
-    public class FolkloreInfo
+    public class FolkloreEntry
     {
         public Item SheetInfo { get; set; }
         public uint ItemId { get; set; } = 0;
@@ -172,7 +185,7 @@ public static partial class Gather_Util
         public Item FolkloreSheet => ExcelHelper.Sheet_Item.GetRow(ItemId);
     }
 
-    public static Dictionary<Job, IconInfo> Job_IconIds = new()
+    public static Dictionary<Job, IconEntry> Job_IconIds = new()
     {
         // Crafters (Mainly for GC Stuff)
         [Job.CRP] = new() { SecondardaryId = 62008, Name = "CRP"},
@@ -190,12 +203,12 @@ public static partial class Gather_Util
         [Job.FSH] = new() { IconId = 62512, SecondardaryId = 62018, Name = "FSH" },
     };
 
-    public static Dictionary<uint, IconInfo> Icons_AssignmentType = new();
+    public static Dictionary<uint, IconEntry> Icons_AssignmentType = new();
 
     public static Dictionary<Job, ISharedImmediateTexture> Sheet_JobInfo = new();
-    public static Dictionary<ExpansionIds, IconInfo> Sheet_Expansion = new();
-    public static Dictionary<uint, GatherPointInfo> Sheet_RouteInfo = new();
-    public static Dictionary<uint, ItemClass> Sheet_ItemInfo = new();
+    public static Dictionary<ExpansionIds, IconEntry> Sheet_Expansion = new();
+    public static Dictionary<uint, GatherPointEntry> Sheet_RouteInfo = new();
+    public static Dictionary<uint, ItemEntry> Sheet_ItemInfo = new();
 
     #region Map Info
 
@@ -271,24 +284,72 @@ public static partial class Gather_Util
     public static void BuildSheetInfo()
     {
         CollectableDatabase.Build();
-        DebugFindNodes(); // TEMP
+        if (DebugSheetBuild)
+            DebugFindNodes();
         CreateInitialDictionaries();
         Update_GatheringDetails();
 
+        // Built once and shared, instead of every item re-scanning the whole sheet / every route
+        var gatheringItems = BuildGatheringItemLookup();
+        var itemRoutes = BuildItemRouteIndex();
+
         UpdateTimes();
-        UpdateItemDictionary();
-        UpdateItemLevel();
+        UpdateItemDictionary(gatheringItems);
+        UpdateItemLevel(gatheringItems);
         UpdateJobIcons();
         UpdateExpansionIcon();
         UpdateGatheringTypes();
         UpdateFolklore();
         UpdateRequiredItem();
         UpdateNodeKinds();
-        UpdateItemTimeSlots();
-        UpdateItemExpansions();
+        UpdateItemTimeSlots(itemRoutes);
+        UpdateItemExpansions(itemRoutes);
         IncludeReducables();
 
-        DebugRouteResult();
+        // Routes + kinds are final now, make sure nothing cached a half-built list
+        foreach (var item in Sheet_ItemInfo.Values)
+            item.ResetRouteCache();
+
+        if (DebugSheetBuild)
+            DebugRouteResult();
+    }
+
+    /// <summary>
+    /// ItemId -> the first GatheringItem row for it (same row FirstOrDefault used to find).
+    /// One pass over the sheet instead of one pass per item.
+    /// </summary>
+    private static Dictionary<uint, GatheringItem> BuildGatheringItemLookup()
+    {
+        var lookup = new Dictionary<uint, GatheringItem>();
+        foreach (var row in ExcelHelper.Sheet_GatheringItem)
+            lookup.TryAdd(row.Item.RowId, row);
+
+        return lookup;
+    }
+
+    /// <summary>
+    /// ItemId -> every route whose ItemIds has it, in Sheet_RouteInfo order. <br></br>
+    /// Same answer as scanning Sheet_RouteInfo for each item, just done once.
+    /// </summary>
+    private static Dictionary<uint, List<uint>> BuildItemRouteIndex()
+    {
+        var index = new Dictionary<uint, List<uint>>();
+        foreach (var (routeId, info) in Sheet_RouteInfo)
+        {
+            foreach (var itemId in info.ItemIds)
+            {
+                if (!index.TryGetValue(itemId, out var routes))
+                {
+                    routes = new List<uint>();
+                    index[itemId] = routes;
+                }
+
+                // An item can be listed twice on the same route (base + hidden), only count the route once
+                if (routes.Count == 0 || routes[^1] != routeId)
+                    routes.Add(routeId);
+            }
+        }
+        return index;
     }
 
     /// <summary>
@@ -308,12 +369,9 @@ public static partial class Gather_Util
     // And to answer, it's easier for me to atleast sort out wtf went wrong where, and can atleast look at said function instead of just... 
     // Jumble fucking them all together and me losing track
 
-    /// <summary>
-    /// This is a headache and a half. And I think lost about 4 hours of time trying to figure out how to actually get this to work<br></br>
-    /// Creates a dictionary that contains all the route + item info that a route would need. <br></br>
-    /// This is created like this because there are hidden items that aren't normally attached to the routes, <br></br>
-    /// and is a pain to loop back to the routes it's done to make sure all is caught
-    /// </summary>
+    // Flip this on when hunting a route/node. Off = none of the debug scans/logging below run on load
+    // (DebugFindNodes re-reads two whole sheets, so it's not free).
+    public static bool DebugSheetBuild = false;
 
     // Set to whatever you're hunting. Both are only used for debug output.
     private static readonly HashSet<uint> DebugNodeIds = [32314, 32317];
@@ -322,7 +380,7 @@ public static partial class Gather_Util
     private static void LogSkip(uint routeId, string reason)
     {
         // Only log the routes we care about, the full log is too noisy
-        if (!DebugRouteIds.Contains(routeId))
+        if (!DebugSheetBuild || !DebugRouteIds.Contains(routeId))
             return;
 
         IceLogging.Verbose($"RouteID: {routeId} | Skipped: {reason}", "Route Build");
@@ -473,7 +531,29 @@ public static partial class Gather_Util
         [2001427] = 208,
     };
 
-    private static readonly List<uint> BlacklistTerritories = new() { 901, 929 };
+    // Flipped versions of the two tables above, so each route can just look itself up
+    // instead of looping every map / bonus item. RouteId -> ItemIds, in the same order as the tables.
+    private static readonly FrozenDictionary<uint, uint[]> MapIdsByRoute = Maps
+        .SelectMany(m => m.RouteIds.Distinct().Select(routeId => (routeId, m.MapId)))
+        .GroupBy(x => x.routeId)
+        .ToFrozenDictionary(g => g.Key, g => g.Select(x => x.MapId).ToArray());
+
+    private static readonly FrozenDictionary<uint, uint[]> QuestBonusItemsByRoute = QuestBonusItems
+        .GroupBy(x => x.Value)
+        .ToFrozenDictionary(g => g.Key, g => g.Select(x => x.Key).ToArray());
+
+    private static readonly HashSet<uint> BlacklistTerritories = [901, 929];
+
+    private static string GetExpansionName(ExpansionIds expansion) => expansion switch
+    {
+        ExpansionIds.ARR => "ARealmReborn",
+        ExpansionIds.HW => "Heavensward",
+        ExpansionIds.StB => "Stormblood",
+        ExpansionIds.ShB => "Shadowbringers",
+        ExpansionIds.EW => "Endwalker",
+        ExpansionIds.DT => "Dawntrail",
+        _ => "???",
+    };
 
     private static bool TryResolveTerritory(uint routeId, List<uint> nodes, out uint territoryId, out string zoneName, out string placeName, out ExpansionIds expansion)
     {
@@ -509,7 +589,7 @@ public static partial class Gather_Util
         if (!RouteTerritoryOverrides.TryGetValue(routeId, out var overrideId))
             return false;
 
-        var sheet = Svc.Data.GetExcelSheet<TerritoryType>();
+        var sheet = ExcelHelper.Sheet_TerritoryType;
         if (sheet == null || !sheet.TryGetRow(overrideId, out var overrideType))
             return false;
 
@@ -523,6 +603,12 @@ public static partial class Gather_Util
         return true;
     }
 
+    /// <summary>
+    /// This is a headache and a half. And I think lost about 4 hours of time trying to figure out how to actually get this to work<br></br>
+    /// Creates a dictionary that contains all the route + item info that a route would need. <br></br>
+    /// This is created like this because there are hidden items that aren't normally attached to the routes, <br></br>
+    /// and is a pain to loop back to the routes it's done to make sure all is caught
+    /// </summary>
     private static void CreateInitialDictionaries()
     {
         var sheet_gatherPoint = ExcelHelper.Sheet_GatherPoint;
@@ -558,6 +644,8 @@ public static partial class Gather_Util
             Job job = 0;
             uint level = gatherPointBase.GatheringLevel;
             List<uint> itemIds = new();
+            // Mirrors itemIds, just so "is it already in there" isn't a list scan every time
+            HashSet<uint> seenItems = new();
             int radius = 0;
 
             // Map gathering type
@@ -585,30 +673,35 @@ public static partial class Gather_Util
             for (int i = 0; i <= 7; i++)
             {
                 var gatheringItemId = gatherPointBase.Item[i].RowId;
+                // Base slots don't get de-duped (that's what the debug dupe check below is for)
                 if (ExcelHelper.Sheet_GatheringItem.TryGetRow(gatheringItemId, out var gatherItem))
                 {
                     var itemId = gatherItem.Item.RowId;
                     if (itemId != 0)
+                    {
                         itemIds.Add(itemId);
+                        seenItems.Add(itemId);
+                    }
                 }
                 else if (ExcelHelper.Sheet_SpearfishingItem.TryGetRow(gatheringItemId, out var spearfishItem))
                 {
                     var itemId = spearfishItem.Item.RowId;
                     if (itemId != 0)
+                    {
                         itemIds.Add(itemId);
+                        seenItems.Add(itemId);
+                    }
                 }
             }
 
             // Map checking (seeing if the route can contain a map)
-            foreach (var map in Maps)
+            if (MapIdsByRoute.TryGetValue(routeId, out var mapIds))
             {
-                if (!map.RouteIds.Contains(routeId))
-                    continue;
-
-                if (itemIds.Contains(map.MapId))
-                    continue;
-
-                itemIds.Add(map.MapId);
+                foreach (var mapId in mapIds)
+                {
+                    if (seenItems.Add(mapId))
+                        itemIds.Add(mapId);
+                }
             }
 
             // THE PAIN POINT. Adding the hidden items.
@@ -626,15 +719,18 @@ public static partial class Gather_Util
                         continue;
 
                     var itemId = gatherItem.Item.RowId;
-                    if (itemId != 0 && !itemIds.Contains(itemId))
+                    if (itemId != 0 && seenItems.Add(itemId))
                         itemIds.Add(itemId);
                 }
             }
 
-            foreach (var (bonusId, bonusRouteId) in QuestBonusItems)
+            if (QuestBonusItemsByRoute.TryGetValue(routeId, out var bonusIds))
             {
-                if (bonusRouteId == routeId && !itemIds.Contains(bonusId))
-                    itemIds.Add(bonusId);
+                foreach (var bonusId in bonusIds)
+                {
+                    if (seenItems.Add(bonusId))
+                        itemIds.Add(bonusId);
+                }
             }
 
             if (itemIds.Count == 0)
@@ -643,10 +739,12 @@ public static partial class Gather_Util
                 continue;
             }
 
-            // TEMP: find duplicate item IDs in this route
-            var dupes = itemIds.GroupBy(x => x).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
-            if (dupes.Count > 0)
+            // Debug: find duplicate item IDs in this route (only the base slots can double up)
+            if (DebugSheetBuild && seenItems.Count != itemIds.Count)
+            {
+                var dupes = itemIds.GroupBy(x => x).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
                 IceLogging.Verbose($"RouteID: {routeId} | Duplicate items: {string.Join(", ", dupes)}");
+            }
 
             if (!TryResolveTerritory(routeId, nodes, out var territoryId, out var zoneName, out var placeName, out var expansion))
             {
@@ -654,16 +752,7 @@ public static partial class Gather_Util
                 continue;
             }
 
-            string expansionName = expansion switch
-            {
-                ExpansionIds.ARR => "ARealmReborn",
-                ExpansionIds.HW => "Heavensward",
-                ExpansionIds.StB => "Stormblood",
-                ExpansionIds.ShB => "Shadowbringers",
-                ExpansionIds.EW => "Endwalker",
-                ExpansionIds.DT => "Dawntrail",
-                _ => "???",
-            };
+            string expansionName = GetExpansionName(expansion);
 
             MapInfo mapInfo = new();
             if (ExcelHelper.Sheet_ExportedGatherPoints.TryGetRow(routeId, out var exportSheet))
@@ -689,7 +778,7 @@ public static partial class Gather_Util
                 continue;
             }
 
-            Sheet_RouteInfo.Add(routeId, new GatherPointInfo()
+            Sheet_RouteInfo.Add(routeId, new GatherPointEntry()
             {
                 Job = job,
                 NodeType = routeType,
@@ -796,7 +885,7 @@ public static partial class Gather_Util
         return merged;
     }
 
-    private static void UpdateItemDictionary()
+    private static void UpdateItemDictionary(Dictionary<uint, GatheringItem> gatheringItems)
     {
         // Item Dictionary Info Population
         foreach (var route in Sheet_RouteInfo)
@@ -845,7 +934,8 @@ public static partial class Gather_Util
 
                 var icon = Svc.Texture.GetFromGameIcon((int)iconId);
 
-                var gatheringSheet = ExcelHelper.Sheet_GatheringItem.Where(x => x.Item.RowId == item).FirstOrDefault();
+                // Not found = default row, same as the old FirstOrDefault
+                gatheringItems.TryGetValue(item, out var gatheringSheet);
 
                 // Maps are added to the route by item id (see Maps), not through the hidden-item rows,
                 // so they never get flagged by the sheet. They're always hidden.
@@ -872,13 +962,12 @@ public static partial class Gather_Util
             }
         }
     }
-    private static void UpdateItemLevel()
+    private static void UpdateItemLevel(Dictionary<uint, GatheringItem> gatheringItems)
     {
         // Updating all the item info to have the stars / levels assigned to them
         foreach (var item in Sheet_ItemInfo)
         {
-            var gatherItem = ExcelHelper.Sheet_GatheringItem.FirstOrDefault(x => x.Item.RowId == item.Key);
-            if (gatherItem.RowId != 0)
+            if (gatheringItems.TryGetValue(item.Key, out var gatherItem) && gatherItem.RowId != 0)
             {
                 var levelSheet = gatherItem.GatheringItemLevel.Value;
                 var itemLevel = (int)levelSheet.GatheringItemLevel;
@@ -952,7 +1041,7 @@ public static partial class Gather_Util
                             var item = ExcelHelper.Sheet_Item.GetRow(gathersubCategory.Value.Item.RowId);
                             if (item.RowId != 0)
                             {
-                                FolkloreInfo itemInfo = new()
+                                FolkloreEntry itemInfo = new()
                                 {
                                     SheetInfo = item,
                                     ItemId = item.RowId,
@@ -1003,24 +1092,19 @@ public static partial class Gather_Util
         }
     }
 
-    private static void UpdateItemTimeSlots()
-    {
-        // Items that have permanent uptime for routes
-        // These are ones that I don't *-want-* to be included in a timed list, but still have valid ids
-        // AKA. Just crystals/shards [but still allowing clusers]
-        List<uint> ignoreList = new() { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 };
+    // Items that have permanent uptime for routes
+    // These are ones that I don't *-want-* to be included in a timed list, but still have valid ids
+    // AKA. Just crystals/shards [but still allowing clusers]
+    private static readonly HashSet<uint> TimedSlotIgnoreList = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 
+    private static void UpdateItemTimeSlots(Dictionary<uint, List<uint>> itemRoutes)
+    {
         foreach (var item in Sheet_ItemInfo)
         {
-            if (ignoreList.Contains(item.Key))
+            if (TimedSlotIgnoreList.Contains(item.Key))
                 continue;
 
-            var validRoutes = Sheet_RouteInfo
-                .Where(x => x.Value.ItemIds.Contains(item.Key))
-                .Select(x => x.Key)
-                .ToList();
-
-            if (validRoutes.Count == 0)
+            if (!itemRoutes.TryGetValue(item.Key, out var validRoutes))
                 continue;
 
             item.Value.TimedSlots = UptimeHelper.GetWindows(validRoutes);
@@ -1082,13 +1166,13 @@ public static partial class Gather_Util
     }
     private static void IncludeReducables()
     {
-        bool TryCreateItemInfo(uint itemId, out ItemClass itemInfo)
+        bool TryCreateItemInfo(uint itemId, out ItemEntry itemInfo)
         {
             itemInfo = null;
             if (!ExcelHelper.Sheet_Item.TryGetRow(itemId, out var itemSheet))
                 return false;
 
-            itemInfo = new ItemClass
+            itemInfo = new ItemEntry
             {
                 Icon = Svc.Texture.GetFromGameIcon((int)itemSheet.Icon),
                 IconId = itemSheet.Icon,
@@ -1106,7 +1190,7 @@ public static partial class Gather_Util
 
             // Only sources that actually made it into the dictionary
             // (i.e. they have a non-ignored route)
-            var sources = new List<ItemClass>();
+            var sources = new List<ItemEntry>();
             foreach (var sourceId in reduce.AllItemIds())
             {
                 if (!Sheet_ItemInfo.TryGetValue(sourceId, out var sourceInfo))
@@ -1131,7 +1215,7 @@ public static partial class Gather_Util
         }
         return;
 
-        void LinkReduceResult(ReduceInfo reduce, uint resultId, List<ItemClass> sources, bool isPrimaryResult)
+        void LinkReduceResult(ReduceInfo reduce, uint resultId, List<ItemEntry> sources, bool isPrimaryResult)
         {
             if (!Sheet_ItemInfo.TryGetValue(resultId, out var resultInfo))
             {
@@ -1188,16 +1272,16 @@ public static partial class Gather_Util
             }
         }
     }
-    private static void UpdateItemExpansions()
+    private static void UpdateItemExpansions(Dictionary<uint, List<uint>> itemRoutes)
     {
         // Updating this to assign each item an expansion when it first appeared
         foreach (var item in Sheet_ItemInfo)
         {
-            var firstRoute = Sheet_RouteInfo.FirstOrDefault(x => x.Value.ItemIds.Contains(item.Key));
-            if (firstRoute.Value == null)
+            // First route in Sheet_RouteInfo order that has the item
+            if (!itemRoutes.TryGetValue(item.Key, out var routes))
                 continue;
 
-            item.Value.Expansion = firstRoute.Value.ExpId;
+            item.Value.Expansion = Sheet_RouteInfo[routes[0]].ExpId;
         }
     }
 
@@ -1212,19 +1296,22 @@ public static partial class Gather_Util
                 C.ItemRoutes.Add(item.Key, config);
             }
 
-            // removed routes where they are no longer valid
-            config.EnabledRoutes.RemoveWhere(r => !item.Value.NormalRoutes.Contains(r) && !item.Value.TimedRoutes.Contains(r));
+            var normalRoutes = item.Value.NormalRoutes;
+            var timedRoutes = item.Value.TimedRoutes;
 
-            if (item.Value.NormalRoutes.Count != 0)
+            // removed routes where they are no longer valid
+            config.EnabledRoutes.RemoveWhere(r => !normalRoutes.Contains(r) && !timedRoutes.Contains(r));
+
+            if (normalRoutes.Count != 0)
             {
                 // Single-select: only seed if nothing is set yet.
                 if (config.EnabledRoutes.Count == 0)
-                    config.EnabledRoutes.Add(item.Value.NormalRoutes.First());
+                    config.EnabledRoutes.Add(normalRoutes[0]);
             }
-            else if (item.Value.TimedRoutes.Count != 0)
+            else if (timedRoutes.Count != 0)
             {
                 // Multi-select: default every timed route to enabled.
-                foreach (var timedRoute in item.Value.TimedRoutes)
+                foreach (var timedRoute in timedRoutes)
                     config.EnabledRoutes.Add(timedRoute);
             }
         }

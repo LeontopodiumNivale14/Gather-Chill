@@ -204,4 +204,12 @@ public static partial class SettingsUi
             }
         }
     };
+
+    private static SettingEntry Route_PictoColors = new()
+    {
+        Label = "Route Editor: Picto Colors",
+        Category = RouteOption,
+        Keywords = new[] { "Picto", "Color", "Colour", "Group", "Fan", "Sphere", "Route Editor", "Node Editor" },
+        Draw = () => Route_Editor.DrawPictoColorEditors()
+    };
 }

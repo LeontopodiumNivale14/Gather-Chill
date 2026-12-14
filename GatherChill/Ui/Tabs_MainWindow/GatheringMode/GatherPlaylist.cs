@@ -32,35 +32,57 @@ internal partial class GatheringMode_Ui
             if (!child_Buttons.Success)
                 return;
 
-            if (ImGuiEx.IconButtonWithText(FontAwesomeIcon.Play, "Start Gathering", Gather_Helper.State == IceState.Idle))
+            if (ImGuiEx.IconButtonWithText(FontAwesomeIcon.Play, "Start", Gather_Helper.State == IceState.Idle))
             {
                 Gather_Helper.State = IceState.Start;
             }
             ImGui.SameLine();
-            if (ImGuiEx.IconButtonWithText(FontAwesomeIcon.Square, "Stop", Gather_Helper.State != IceState.Idle))
+            if (ImGuiEx.IconButton(FontAwesomeIcon.Square, "##StopGathering", enabled: Gather_Helper.State != IceState.Idle))
             {
                 SchedulerMain.DisablePlugin();
             }
-            ImGui.SameLine();
-            TeamcraftImporter();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("Stop");
 
-            if (ImGui.Button("Search for item"))
-                OpenItemPicker();
-
+            // Search box fills whatever the right-hand buttons don't use (measured last frame)
             ImGui.SameLine();
-            var canClear = Gather_Helper.State == IceState.Idle && C.GatherList.Count > 0;
-            if (ImGuiEx.IconButtonWithText(FontAwesomeIcon.Trash, "Clear All", canClear))
-                ImGui.OpenPopup(ClearAllPopupId);
+            var spacingX = ImGui.GetStyle().ItemSpacing.X;
+            ImGui.SetNextItemWidth(Math.Max(150f, ImGui.GetContentRegionAvail().X - _toolbarRightWidth - spacingX));
+            ImGui.InputTextWithHint("##PlaylistSearch", "Add an item by name or id...", ref _pickerSearch, 64);
 
             ImGui.SameLine();
-            if (ImGuiEx.IconButtonWithText(FontAwesomeIcon.Save, "Save List"))
+            var rightStartX = ImGui.GetCursorScreenPos().X;
+            var canGroup = Gather_Helper.State == IceState.Idle && C.GatherList.Count > 1;
+            if (ImGuiEx.IconButtonWithText(FontAwesomeIcon.LayerGroup, "Group by Zone", canGroup))
+                GroupPlaylistByZone();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("Reorders the playlist so items in the same zone sit together.\n" +
+                                 "Zones keep the order they first show up in, and items keep their order inside a zone.\n" +
+                                 "Uses each item's selected route. Items with no route go to the bottom.");
+
+            ImGui.SameLine();
+            var view = C.Playlist_ZoneView ? PlaylistView.ByZone : PlaylistView.List;
+            if (ImGui_Ice.SegmentedControl("##PlaylistView", ref view, v => v == PlaylistView.ByZone ? "By zone" : "List"))
             {
-                _listName = string.Empty;
-                _listDescription = string.Empty;
-                ImGui.OpenPopup(SavePopupID);
+                C.Playlist_ZoneView = view == PlaylistView.ByZone;
+                C.Save();
             }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("By zone shows the in-order list as collapsible zone sections.\n" +
+                                 "The playlist is gathered top to bottom, so this also keeps each zone's items together.");
 
-            DrawItemPicker();
+            ImGui.SameLine();
+            if (ImGuiEx.IconButton(FontAwesomeIcon.EllipsisH, "##PlaylistMore"))
+                ImGui.OpenPopup(MoreMenuPopupId);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("More: import, save, set all to Gather/Keep, clear");
+
+            _toolbarRightWidth = ImGui.GetItemRectMax().X - rightStartX;
+
+            DrawMoreMenu();
+            HandleMenuRequests();
+
+            DrawInlineSearchResults();
             DrawClearAllPopup();
             SavePopup();
 
@@ -80,9 +102,16 @@ internal partial class GatheringMode_Ui
 
             RebuildPartitions();
 
-            DrawItemTable("Gather in order", _normalItems, ref _normalTable, _normalDragDrop, timed: false);
-            ImGui.Spacing();
-            DrawItemTable("Timed nodes (gathered when up)", _timedItems, ref _timedTable, _timedDragDrop, timed: true);
+            if (C.Playlist_ZoneView)
+            {
+                DrawZoneView();
+            }
+            else
+            {
+                DrawItemTable("Gather in order", _normalItems, ref _normalTable, _normalDragDrop, timed: false);
+                ImGui.Spacing();
+                DrawItemTable("Timed nodes (gathered when up)", _timedItems, ref _timedTable, _timedDragDrop, timed: true);
+            }
 
             SyncOrder();
         }
@@ -91,7 +120,6 @@ internal partial class GatheringMode_Ui
     }
     private static void TeamcraftImporter()
     {
-        if (ImGui.Button("Import from Teamcraft (clipboard)"))
         {
             var result = GatherList_Util.ImportFromTeamcraft(ImGui.GetClipboardText());
             C.Save();
@@ -113,11 +141,291 @@ internal partial class GatheringMode_Ui
             if (result.NotGatherable.Count != 0)
                 Svc.Log.Information($"Teamcraft import: no gather route for {string.Join(", ", result.NotGatherable)}");
         }
+    }
 
+    public enum PlaylistView
+    {
+        List,
+        ByZone,
+    }
+
+    private static float _toolbarRightWidth = 300f;
+
+    #region Inline Search Results
+
+    private const int InlineSearchMaxRows = 8;
+
+    // Shows under the toolbar while something is typed in the search box. Click a row to add it.
+    private static void DrawInlineSearchResults()
+    {
+        if (string.IsNullOrWhiteSpace(_pickerSearch))
+            return;
+
+        RebuildPickerFilterIfNeeded();
+
+        ImGui.Separator();
+        if (_pickerFiltered.Count == 0)
+        {
+            ImGui.TextDisabled("No gatherable items match that.");
+            return;
+        }
+
+        var rowHeight = ImGui.GetFrameHeight();
+        foreach (var (itemId, item) in _pickerFiltered.Take(InlineSearchMaxRows))
+        {
+            // Exact match: picking a reducible and picking its result are separate entries
+            var added = GatherList_Util.IsInList(itemId, resolve: false);
+            var rowStart = ImGui.GetCursorScreenPos();
+
+            var clicked = ImGui.Selectable($"##search{itemId}", false, ImGuiSelectableFlags.None, new Vector2(0, rowHeight));
+
+            ImGui.SetCursorScreenPos(rowStart);
+            if (GameIcons.TryGetScaledIcon(item.IconId, (int)MathF.Round(rowHeight), out var texture))
+                ImGui.Image(texture.Handle, new Vector2(rowHeight));
+            else
+                ImGui.Dummy(new Vector2(rowHeight));
+
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            if (added)
+                ImGui.TextDisabled($"{item.Name} (added)");
+            else
+                ImGui.TextUnformatted(item.Name);
+
+            DrawReductionHint(itemId);
+
+            if (!clicked || added)
+                continue;
+
+            if (GatherList_Util.TryAdd(itemId, 1, resolve: false))
+                C.SaveDebounced();
+
+            _pickerSearch = string.Empty;
+            return;
+        }
+
+        var hidden = _pickerFiltered.Count - InlineSearchMaxRows;
+        if (hidden > 0)
+            ImGui.TextDisabled($"+{hidden} more, keep typing to narrow it down");
+    }
+
+    #endregion
+
+    #region More (...) Menu
+
+    private const string MoreMenuPopupId = "GatherChill_PlaylistMoreMenu";
+    private static bool _requestSavePopup;
+    private static bool _requestClearPopup;
+
+    private static void DrawMoreMenu()
+    {
+        using var popup = ImRaii.Popup(MoreMenuPopupId);
+        if (!popup.Success)
+            return;
+
+        if (ImGui.Selectable("Import from clipboard"))
+            TeamcraftImporter();
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Adds items from your clipboard.\n" +
                              "Works with teamcraft, artisan, and workshoppa exports off the top of my head");
+
+        if (ImGui.Selectable("Save list..."))
+            _requestSavePopup = true;
+
+        ImGui.Separator();
+
+        var hasItems = C.GatherList.Count > 0;
+        if (ImGui.Selectable("Set all to Gather", false, hasItems ? ImGuiSelectableFlags.None : ImGuiSelectableFlags.Disabled))
+            SetMode(C.GatherList, GatherMode.Gather);
+        if (ImGui.Selectable("Set all to Keep", false, hasItems ? ImGuiSelectableFlags.None : ImGuiSelectableFlags.Disabled))
+            SetMode(C.GatherList, GatherMode.Keep);
+
+        ImGui.Separator();
+
+        var canClear = Gather_Helper.State == IceState.Idle && hasItems;
+        using (ImRaii.PushColor(ImGuiCol.Text, new Vector4(1f, 0.55f, 0.55f, 1f), canClear))
+        {
+            if (ImGui.Selectable("Clear all...", false, canClear ? ImGuiSelectableFlags.None : ImGuiSelectableFlags.Disabled))
+                _requestClearPopup = true;
+        }
     }
+
+    // Popups can't be opened from inside the menu (different id stack), so the menu just asks and we open them here
+    private static void HandleMenuRequests()
+    {
+        if (_requestSavePopup)
+        {
+            _requestSavePopup = false;
+            _listName = string.Empty;
+            _listDescription = string.Empty;
+            ImGui.OpenPopup(SavePopupID);
+        }
+
+        if (_requestClearPopup)
+        {
+            _requestClearPopup = false;
+            ImGui.OpenPopup(ClearAllPopupId);
+        }
+    }
+
+    private static void SetMode(IEnumerable<Config.ItemInfo> items, GatherMode mode)
+    {
+        var changed = false;
+        foreach (var item in items)
+        {
+            if (item.Mode == mode)
+                continue;
+
+            item.Mode = mode;
+            changed = true;
+        }
+
+        if (changed)
+            C.SaveDebounced();
+    }
+
+    #endregion
+
+    #region Zone View
+
+    private sealed class ZoneGroup
+    {
+        public uint TerritoryId;
+        public string Name = string.Empty;
+        public readonly List<Config.ItemInfo> Items = new();
+        public readonly ImGuiEx.RealtimeDragDrop<Config.ItemInfo> DragDrop;
+        public Table_GatherPlaylist.GatherPlaylistTable? Table;
+
+        public ZoneGroup(uint territoryId)
+        {
+            TerritoryId = territoryId;
+            DragDrop = new($"GatherItemOrder_Zone_{territoryId}", id => id.ItemId.ToString());
+        }
+    }
+
+    // Cached per territory so each zone keeps its table + drag state between frames
+    private static readonly Dictionary<uint, ZoneGroup> _zoneCache = new();
+    private static readonly List<ZoneGroup> _zoneOrder = new();
+
+    private static void RebuildZoneGroups()
+    {
+        foreach (var group in _zoneCache.Values)
+            group.Items.Clear();
+        _zoneOrder.Clear();
+
+        ZoneGroup? noZone = null;
+        foreach (var item in _normalItems)
+        {
+            var hasZone = Table_GatherPlaylist.TryGetItemZone(item.ItemId, out var territoryId, out var zoneName);
+            var key = hasZone ? territoryId : 0u;
+
+            if (!_zoneCache.TryGetValue(key, out var group))
+            {
+                group = new ZoneGroup(key);
+                _zoneCache[key] = group;
+            }
+
+            if (group.Items.Count == 0)
+            {
+                group.Name = !hasZone ? "No route / unknown zone"
+                           : zoneName.Length > 0 ? zoneName
+                           : $"Territory {territoryId}";
+
+                if (hasZone)
+                    _zoneOrder.Add(group);
+                else
+                    noZone = group;
+            }
+
+            group.Items.Add(item);
+        }
+
+        // Same rule as Group by Zone: items without a zone live at the bottom
+        if (noZone != null)
+            _zoneOrder.Add(noZone);
+    }
+
+    private static void DrawZoneView()
+    {
+        RebuildZoneGroups();
+
+        int moveFrom = -1, moveTo = -1;
+        var style = ImGui.GetStyle();
+        var buttonSize = ImGui.GetFrameHeight();
+        var buttonsWidth = buttonSize * 3 + style.ItemSpacing.X * 2;
+
+        for (var i = 0; i < _zoneOrder.Count; i++)
+        {
+            var group = _zoneOrder[i];
+            using var id = ImRaii.PushId($"Zone_{group.TerritoryId}");
+
+            var startX = ImGui.GetCursorPosX();
+            var avail = ImGui.GetContentRegionAvail().X;
+
+            var label = $"{group.Name}  ({group.Items.Count} item{(group.Items.Count == 1 ? "" : "s")})###ZoneHeader";
+            var open = ImGui.CollapsingHeader(label, ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.AllowItemOverlap);
+
+            // Header buttons, right aligned: move zone up / down, zone menu
+            ImGui.SameLine(startX + avail - buttonsWidth);
+            if (ImGuiEx.IconButton(FontAwesomeIcon.ChevronUp, "##ZoneUp", enabled: i > 0))
+            {
+                moveFrom = i;
+                moveTo = i - 1;
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Move this zone up");
+
+            ImGui.SameLine();
+            if (ImGuiEx.IconButton(FontAwesomeIcon.ChevronDown, "##ZoneDown", enabled: i < _zoneOrder.Count - 1))
+            {
+                moveFrom = i;
+                moveTo = i + 1;
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Move this zone down");
+
+            ImGui.SameLine();
+            if (ImGuiEx.IconButton(FontAwesomeIcon.EllipsisH, "##ZoneMenu"))
+                ImGui.OpenPopup("ZoneMenu");
+
+            using (var zoneMenu = ImRaii.Popup("ZoneMenu"))
+            {
+                if (zoneMenu.Success)
+                {
+                    ImGui.TextDisabled(group.Name);
+                    ImGui.Separator();
+                    if (ImGui.Selectable("Set zone to Gather"))
+                        SetMode(group.Items, GatherMode.Gather);
+                    if (ImGui.Selectable("Set zone to Keep"))
+                        SetMode(group.Items, GatherMode.Keep);
+                }
+            }
+
+            if (!open)
+                continue;
+
+            DrawItemTable(null, group.Items, ref group.Table, group.DragDrop, timed: false, idSuffix: $"_Zone_{group.TerritoryId}", showZone: false);
+            ImGui.Spacing();
+        }
+
+        if (moveFrom >= 0 && moveTo >= 0)
+        {
+            var moved = _zoneOrder[moveFrom];
+            _zoneOrder.RemoveAt(moveFrom);
+            _zoneOrder.Insert(moveTo, moved);
+        }
+
+        // The zone sections are the order now (drag / remove / move all land in the group lists)
+        _normalItems.Clear();
+        foreach (var group in _zoneOrder)
+            _normalItems.AddRange(group.Items);
+
+        ImGui.Spacing();
+        if (ImGui.CollapsingHeader($"Timed nodes (gathered when up)  ({_timedItems.Count})###TimedHeader", ImGuiTreeNodeFlags.DefaultOpen))
+            DrawItemTable(null, _timedItems, ref _timedTable, _timedDragDrop, timed: true);
+    }
+
+    #endregion
 
     // Matches the route popup: normal routes win if both exist
     private static bool IsTimedItem(uint itemId)
@@ -155,9 +463,46 @@ internal partial class GatheringMode_Ui
         C.SaveDebounced();
     }
 
-    private static void DrawItemTable(string header, List<Config.ItemInfo> items, ref Table_GatherPlaylist.GatherPlaylistTable? table, ImGuiEx.RealtimeDragDrop<Config.ItemInfo> dragDrop, bool timed)
+    // One-shot reorder: both lists get grouped on their own, then written back normal -> timed
+    private static void GroupPlaylistByZone()
     {
-        ImGui.TextUnformatted(header);
+        RebuildPartitions();
+        var grouped = GroupByZone(_normalItems).Concat(GroupByZone(_timedItems)).ToList();
+        if (grouped.SequenceEqual(C.GatherList))
+            return;
+
+        C.GatherList.Clear();
+        C.GatherList.AddRange(grouped);
+        C.Save();
+    }
+
+    // Stable: zones are ranked by where they first appear, so whatever is at the top stays first
+    private static List<Config.ItemInfo> GroupByZone(List<Config.ItemInfo> items)
+    {
+        var zoneRank = new Dictionary<uint, int>();
+
+        int Rank(Config.ItemInfo item)
+        {
+            if (!Table_GatherPlaylist.TryGetItemZone(item.ItemId, out var territoryId, out _))
+                return int.MaxValue; // no route / unknown zone -> bottom
+
+            if (!zoneRank.TryGetValue(territoryId, out var rank))
+            {
+                rank = zoneRank.Count;
+                zoneRank[territoryId] = rank;
+            }
+            return rank;
+        }
+
+        // Ranks are handed out in list order before sorting (OrderBy is stable)
+        var ranked = items.Select(x => (Item: x, Rank: Rank(x))).ToList();
+        return ranked.OrderBy(x => x.Rank).Select(x => x.Item).ToList();
+    }
+
+    private static void DrawItemTable(string? header, List<Config.ItemInfo> items, ref Table_GatherPlaylist.GatherPlaylistTable? table, ImGuiEx.RealtimeDragDrop<Config.ItemInfo> dragDrop, bool timed, string? idSuffix = null, bool showZone = true)
+    {
+        if (header != null)
+            ImGui.TextUnformatted(header);
 
         if (items.Count == 0)
         {
@@ -165,7 +510,7 @@ internal partial class GatheringMode_Ui
             return;
         }
 
-        table ??= new(items, dragDrop, RouteSelector_OpenPopup, timed);
+        table ??= new(items, dragDrop, RouteSelector_OpenPopup, timed, idSuffix, showZone);
         table.Refresh();
 
         dragDrop.Begin();
@@ -368,11 +713,11 @@ internal partial class GatheringMode_Ui
     private static bool _pickerLastSortById = false;
     private static int _pickerPage = 0;
     private static bool _pickerOpenRequested;
-    private static List<KeyValuePair<uint, Gather_Util.ItemClass>> _pickerFiltered = new();
+    private static List<KeyValuePair<uint, Gather_Util.ItemEntry>> _pickerFiltered = new();
 
     private static int PickerMaxPage => Math.Max(0, (_pickerFiltered.Count - 1) / PickerPageSize);
 
-    private static bool IsItemBlacklisted(Gather_Util.ItemClass item)
+    private static bool IsItemBlacklisted(Gather_Util.ItemEntry item)
     {
         if (TerritoryBlacklist.Count == 0)
             return false;

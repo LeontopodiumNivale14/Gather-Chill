@@ -637,7 +637,7 @@ namespace GatherChill.GatheringInfo
         /// Finds GatherPointInfo entries that have no corresponding loaded route and aren't ignored.
         /// Pulls from the list of ignored routes -> outputs it back to me
         /// </summary>
-        public List<uint> FindMissingRoutes(Dictionary<uint, GatherPointInfo> sheetInfo)
+        public List<uint> FindMissingRoutes(Dictionary<uint, GatherPointEntry> sheetInfo)
         {
             return sheetInfo.Keys
                 .Where(id => !Gather_Util.Ignore_Routes.Contains(id) && !Routes.ContainsKey(id))

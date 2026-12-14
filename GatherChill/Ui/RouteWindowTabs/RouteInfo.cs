@@ -17,7 +17,7 @@ internal class RouteInfo
     {
         public uint RouteId { get; set; } = 0;
 
-        public GatherPointInfo? GatherPoint =>
+        public GatherPointEntry? GatherPoint =>
             Sheet_RouteInfo.TryGetValue(RouteId, out var info) ? info : null;
 
         public GatheringRoute? RouteInfo =>

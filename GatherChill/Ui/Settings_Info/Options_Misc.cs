@@ -87,6 +87,49 @@ public static partial class SettingsUi
         }
     };
 
+    private static SettingEntry GatherPanel_Show = new()
+    {
+        Label = "Gathering Window Panel",
+        Category = MiscOption,
+        Keywords = new[] { "Panel", "Side", "Dock", "Gathering Window", "Addon", "Collectable", "Overlay" },
+        Draw = () =>
+        {
+            var v = C.GatherPanel_Show;
+            if (ImGui.Checkbox("Show settings panel beside the gathering window", ref v))
+            {
+                C.GatherPanel_Show = v;
+                C.Save();
+            }
+        }
+    };
+
+    private static SettingEntry GatherPanel_Lock = new()
+    {
+        Label = "Lock Gathering Window Panel",
+        Category = MiscOption,
+        Keywords = new[] { "Panel", "Side", "Dock", "Lock", "Snap", "Left", "Right" },
+        Draw = () =>
+        {
+            using (Dalamud.Interface.Utility.Raii.ImRaii.Disabled(!C.GatherPanel_Show))
+            {
+                var v = C.GatherPanel_Locked;
+                if (ImGui.Checkbox("Snap the panel to the gathering window", ref v))
+                {
+                    C.GatherPanel_Locked = v;
+                    C.Save();
+                }
+
+                ImGui.SameLine();
+                var left = C.GatherPanel_LeftSide;
+                if (ImGui.Checkbox("Left side", ref left))
+                {
+                    C.GatherPanel_LeftSide = left;
+                    C.Save();
+                }
+            }
+        }
+    };
+
     private static SettingEntry SafetyGatherDelay = new()
     {
         Label = "Safety Delay [Gather]",

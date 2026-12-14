@@ -1,6 +1,6 @@
 {
-  "routeId": 99003,
-  "name": "MIN | Perception Route 4",
+  "routeId": 99009,
+  "name": "Gathering Route 4",
   "territoryId": 939,
   "zoneName": "The Diadem",
   "placeName": "The Diadem",
@@ -8,6 +8,7 @@
   "gatheringJobId": 16,
   "levelRequirement": 10,
   "nodeIds": [
+    33668,
     33716,
     33717,
     33718,
@@ -20,6 +21,7 @@
   "requiresFlying": false,
   "groupCount": 1,
   "nodeGroups": {
+    "33668": 0,
     "33716": 0,
     "33717": 0,
     "33718": 0,
@@ -30,7 +32,7 @@
     "33723": 0
   },
   "author": "Ice",
-  "lastUpdated": "2026-12-09 17:20:47",
+  "lastUpdated": "2026-12-13 18:04:36",
   "timedNode": false,
   "aetheryteId": 0
 }

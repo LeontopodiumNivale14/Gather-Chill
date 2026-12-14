@@ -32,6 +32,7 @@ public sealed class GatherChill : IDalamudPlugin
     internal DebugWindow debugWindow;
     internal RouteEditor_Window routeWindow;
     internal GatheringOverlay gatherOverlay;
+    internal GatheringSidePanel gatherPanel;
     internal CalculatorWindow calculatorWindow;
     internal ReplayViewerWindow replayWindow;
 
@@ -155,6 +156,7 @@ public sealed class GatherChill : IDalamudPlugin
         debugWindow = new();
         routeWindow = new();
         gatherOverlay = new();
+        gatherPanel = new();
         calculatorWindow = new();
         replayWindow = new();
 

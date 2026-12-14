@@ -1,7 +1,6 @@
 ﻿using Dalamud.Interface.Utility.Raii;
+using GatherChill.Gui;
 using GatherChill.Ui.RouteWindowTabs;
-using GatherChill.Utilities.Tools;
-using System.Collections.Generic;
 
 namespace GatherChill.Ui.Windows
 {
@@ -12,7 +11,7 @@ namespace GatherChill.Ui.Windows
             Flags = ImGuiWindowFlags.None;
             SizeConstraints = new()
             {
-                MinimumSize = new(500, 500)
+                MinimumSize = new(900, 500)
             };
 
             P.windowSystem.AddWindow( this );
@@ -25,27 +24,68 @@ namespace GatherChill.Ui.Windows
 
         public enum tabSelector
         {
-            RouteSelector,
-            RouteEditor,
+            Editor,
+            Other,
         }
 
-        public tabSelector PreviousTab = tabSelector.RouteSelector;
-        public tabSelector CurrentTab = tabSelector.RouteSelector;
+        public tabSelector PreviousTab = tabSelector.Other;
+        public tabSelector CurrentTab = tabSelector.Other;
 
-        private RouteInfo.RouteTable? RouteTable = null;
-        private List<RouteInfo.RouteItem> TableItems = [];
-        private int ItemCount = 0;
-        // Rebuild the table when routes are added/removed (custom routes)
-        private int TableRoutesVersion = -1;
+        // Ice theme for the window itself (background, title bar). Has to wrap Begin(), so it's pushed in PreDraw and popped in PostDraw.
+        private int _windowColorsPushed = 0;
 
+        public override void PreDraw()
+        {
+            _windowColorsPushed = 0;
+            if (!C.UseIceTheme)
+                return;
+
+            ImGui.PushStyleColor(ImGuiCol.WindowBg, Theme_Colors.DarkSlate);
+            ImGui.PushStyleColor(ImGuiCol.TitleBg, Theme_Colors.DeepIceBlue);
+            ImGui.PushStyleColor(ImGuiCol.TitleBgActive, Theme_Colors.DarkIceBlue);
+            ImGui.PushStyleColor(ImGuiCol.TitleBgCollapsed, Theme_Colors.DeepIceBlue);
+            ImGui.PushStyleColor(ImGuiCol.Border, Theme_Colors.PopupBorder);
+            _windowColorsPushed = 5;
+        }
+
+        public override void PostDraw()
+        {
+            if (_windowColorsPushed > 0)
+                ImGui.PopStyleColor(_windowColorsPushed);
+            _windowColorsPushed = 0;
+        }
 
         public override void Draw()
         {
-            if (PreviousTab == tabSelector.RouteEditor && CurrentTab == tabSelector.RouteSelector)
+            // Same colours the main window uses for its contents
+            using var colors = ImGui_Ice.PushChildBG();
+            if (C.UseIceTheme)
+            {
+                colors.Push(ImGuiCol.HeaderHovered, Theme_Colors.HeaderHovered);
+                colors.Push(ImGuiCol.HeaderActive, Theme_Colors.HeaderActive);
+                colors.Push(ImGuiCol.Button, Theme_Colors.ButtonBg);
+                colors.Push(ImGuiCol.ButtonHovered, Theme_Colors.ButtonHovered);
+                colors.Push(ImGuiCol.ButtonActive, Theme_Colors.ButtonActive);
+                colors.Push(ImGuiCol.FrameBg, Theme_Colors.FrameBg);
+                colors.Push(ImGuiCol.FrameBgHovered, Theme_Colors.FrameBgHovered);
+                colors.Push(ImGuiCol.FrameBgActive, Theme_Colors.FrameBgActive);
+                colors.Push(ImGuiCol.CheckMark, Theme_Colors.IceBlue);
+                colors.Push(ImGuiCol.Text, Theme_Colors.FrostWhite);
+                colors.Push(ImGuiCol.PopupBg, Theme_Colors.PopupBg);
+                colors.Push(ImGuiCol.Header, Theme_Colors.HeaderBg);
+                colors.Push(ImGuiCol.Tab, Theme_Colors.HeaderBg);
+                colors.Push(ImGuiCol.TabHovered, Theme_Colors.ButtonHovered);
+                colors.Push(ImGuiCol.TabActive, Theme_Colors.ButtonBg);
+            }
+
+            using var style = C.UseIceTheme ? ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, 4.0f) : default;
+
+            // Leaving the editor tab saves the open route (same as leaving the old Route Editor tab)
+            if (PreviousTab == tabSelector.Editor && CurrentTab != tabSelector.Editor)
                 Route_Editor.SavePreviousRoute();
 
             PreviousTab = CurrentTab;
-            CurrentTab = tabSelector.RouteSelector;
+            CurrentTab = tabSelector.Other;
 
             if (P.routeEditor.LocalFilesDisabled)
             {
@@ -53,58 +93,11 @@ namespace GatherChill.Ui.Windows
                     ImGui.TextWrapped("Fresh install mode: only built-in routes/nodes are loaded and nothing will be saved. Turn \"Load my local route/node files on startup\" back on in Settings and reload to edit.");
             }
 
-            if (Route_Editor.LastSavedAt != null)
-            {
-                using (ImRaii.PushColor(ImGuiCol.Text, new Vector4(0.5f, 1f, 0.5f, 1f)))
-                    ImGui.Text($"Last Saved: {Route_Editor.LastSavedAt}");
-            }
-
             if (ImGui.BeginTabBar("Route Editor: Tab Bar"))
             {
-                if (ImGui.BeginTabItem("Route Selector V2"))
+                if (ImGui.BeginTabItem("Editor"))
                 {
-                    try
-                    {
-                        if (RouteTable != null && TableRoutesVersion != P.routeEditor.RoutesVersion)
-                        {
-                            RouteTable = null;
-                            TableItems = [];
-                        }
-                        if (RouteTable == null && P.routeEditor.Routes.Count > 0)
-                        {
-                            foreach (var route in P.routeEditor.Routes)
-                            {
-                                RouteInfo.RouteItem routeItem = new() { RouteId = route.Key };
-                                TableItems.Add(routeItem);
-                            }
-                            ItemCount = TableItems.Count();
-                            RouteTable = new(TableItems);
-                            TableRoutesVersion = P.routeEditor.RoutesVersion;
-                        }
-                        ImGui.Text($"Count: {ItemCount:N0}");
-                        if (RouteTable != null)
-                        {
-                            ImGui.SameLine();
-                            ImGui.Text($"{RouteTable?.FilteredRows?.Count():N0}");
-                        }
-                        RouteTable?.Draw();
-                    }
-                    catch (Exception ex)
-                    {
-                        IceLogging.Error(ex.Message, "Drawing Mission Table");
-                    }
-                    ImGui.EndTabItem();
-                }
-
-                if (ImGui.BeginTabItem($"Route Editor [{Route_Editor.SelectedRoute}]"))
-                {
-                    CurrentTab = tabSelector.RouteEditor;
-                    Route_Editor.Draw();
-                    ImGui.EndTabItem();
-                }
-
-                if (ImGui.BeginTabItem("Node Editor"))
-                {
+                    CurrentTab = tabSelector.Editor;
                     Node_Editor.Draw();
                     ImGui.EndTabItem();
                 }

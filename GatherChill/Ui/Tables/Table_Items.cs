@@ -17,7 +17,7 @@ internal class Table_Items
     public class GatherItems
     {
         public uint ItemId { get; set; } = 0;
-        private ItemClass ItemInfo => Gather_Util.Sheet_ItemInfo[ItemId];
+        private ItemEntry ItemInfo => Gather_Util.Sheet_ItemInfo[ItemId];
         public List<uint> RouteList => ItemInfo.RouteInfo;
         public uint Icon => ItemInfo.IconId;
         public string Name => ItemInfo.Name;

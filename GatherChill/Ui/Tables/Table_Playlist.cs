@@ -18,22 +18,30 @@ internal class Table_GatherPlaylist
     {
         public Config.ItemInfo? ItemToRemove { get; set; }
 
-        public GatherPlaylistTable(List<Config.ItemInfo> items, ImGuiEx.RealtimeDragDrop<Config.ItemInfo> dragDrop, Action<uint> openRoutePopup, bool timed)
+        public GatherPlaylistTable(List<Config.ItemInfo> items, ImGuiEx.RealtimeDragDrop<Config.ItemInfo> dragDrop, Action<uint> openRoutePopup, bool timed, string? idSuffix = null, bool showZone = true)
         {
-            Id = timed ? "GatherPlaylist_Timed_V1" : "GatherPlaylist_V1";
+            Id = (timed ? "GatherPlaylist_Timed_V1" : "GatherPlaylist_V1") + (idSuffix ?? string.Empty);
             Sortable = false;
             ScrollFreezeCols = 0;
 
-            Flags = ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.Resizable;
+            // Not resizable and no saved settings: every zone section is its own table, and saved/resized
+            // widths per table id made the sections drift apart (and piled up in the ini)
+            Flags = ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.NoSavedSettings;
 
             var columns = new List<Column<Config.ItemInfo>>
             {
                 new OrderColumn(dragDrop, items),
+                new IconColumn(),
                 new ItemColumn(),
-                new GatherModeColumn(),
-                new GatherAmountColumn(),
-                new HaveColumn(),
             };
+
+            // Zone sections already say the zone in their header
+            if (showZone)
+                columns.Add(new ZoneColumn());
+
+            columns.Add(new GatherModeColumn());
+            columns.Add(new GatherAmountColumn());
+            columns.Add(new HaveColumn());
 
             if (timed)
                 columns.Add(new UptimeColumn());
@@ -50,6 +58,56 @@ internal class Table_GatherPlaylist
 
         public override float CalculateLineHeight()
             => ImGui.GetFrameHeight() + ImGui.GetStyle().CellPadding.Y * 2;
+    }
+
+    /// <summary>
+    /// Zone of the item's first enabled route (the same route the Route(s) column shows).
+    /// Used by the Zone column and by "Group by Zone" in the playlist.
+    /// </summary>
+    public static bool TryGetItemZone(uint itemId, out uint territoryId, out string zoneName)
+    {
+        territoryId = 0;
+        zoneName = string.Empty;
+
+        if (!C.ItemRoutes.TryGetValue(itemId, out var selection) || selection.EnabledRoutes.Count == 0)
+            return false;
+
+        var route = selection.EnabledRoutes.First();
+        if (Gather_Util.Sheet_RouteInfo.TryGetValue(route, out var info))
+        {
+            territoryId = info.TerritoryId;
+            zoneName = info.ZoneName ?? string.Empty;
+            return territoryId != 0;
+        }
+
+        // Custom routes (99000+) aren't in the sheet, but the route file still knows its zone
+        if (P.routeEditor.GetRoute(route) is { } custom)
+        {
+            territoryId = custom.TerritoryId;
+            zoneName = custom.ZoneName ?? string.Empty;
+            return territoryId != 0;
+        }
+
+        return false;
+    }
+
+    public sealed class ZoneColumn : Column<Config.ItemInfo>
+    {
+        public ZoneColumn()
+        {
+            Label = "Zone";
+            SetFixedWidth(170 * ImGuiHelpers.GlobalScale);
+            Flags = ImGuiTableColumnFlags.WidthFixed;
+        }
+
+        public override void DrawColumn(Config.ItemInfo row)
+        {
+            ImGui.AlignTextToFramePadding();
+            if (TryGetItemZone(row.ItemId, out _, out var zoneName) && zoneName.Length > 0)
+                ImGui.TextUnformatted(zoneName);
+            else
+                ImGui.TextDisabled("-");
+        }
     }
 
     public sealed class OrderColumn : Column<Config.ItemInfo>
@@ -83,6 +141,31 @@ internal class Table_GatherPlaylist
         }
     }
 
+    // Item icon on its own, so the name column can stretch cleanly
+    public sealed class IconColumn : Column<Config.ItemInfo>
+    {
+        public IconColumn()
+        {
+            Label = "##Icon";
+            // Table.Draw multiplies by GlobalScale again, so undo it here to land on exactly the button size
+            SetFixedWidth((ImGui.GetFrameHeight() + 4f) / ImGuiHelpers.GlobalScale);
+            Flags = ImGuiTableColumnFlags.WidthFixed;
+        }
+
+        // Header is intentionally blank
+        public override bool DrawFilter() => false;
+
+        public override void DrawColumn(Config.ItemInfo row)
+        {
+            if (!Gather_Util.Sheet_ItemInfo.TryGetValue(row.ItemId, out var sheetInfo))
+                return;
+
+            ImGui_Ice.ImageButton(sheetInfo.IconId, $"ItemIcon_{row.ItemId}");
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(sheetInfo.Name);
+        }
+    }
+
     public sealed class ItemColumn : Column<Config.ItemInfo>
     {
         private static readonly uint LockedRowColor = ImGui.GetColorU32(new Vector4(0.9f, 0.1f, 0.1f, 0.7f));
@@ -90,8 +173,9 @@ internal class Table_GatherPlaylist
         public ItemColumn()
         {
             Label = "Item";
+            // Takes whatever width the fixed columns leave. (Used to be overwritten to WidthFixed with a
+            // width of 1, which only looked right because the saved/resized width hid it.)
             SetStretchWidth();
-            Flags = ImGuiTableColumnFlags.WidthFixed;
         }
 
         public override void DrawColumn(Config.ItemInfo row)
@@ -106,7 +190,8 @@ internal class Table_GatherPlaylist
                 ? $"{sheetInfo.Name} {SeIconChar.Collectible.ToIconString()}"
                 : sheetInfo.Name;
 
-            ImGui_Ice.ImageButtonWithText(sheetInfo.IconId, nameText, sheetInfo.Name);
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(nameText);
 
             foreach (var route in sheetInfo.RouteInfo)
             {
@@ -295,7 +380,7 @@ internal class Table_GatherPlaylist
             _onRemove = onRemove;
             Label = "Remove";
             SetFixedWidth(70 * ImGuiHelpers.GlobalScale);
-            Flags = ImGuiTableColumnFlags.WidthStretch;
+            Flags = ImGuiTableColumnFlags.WidthFixed;
         }
 
         public override void DrawColumn(Config.ItemInfo row)

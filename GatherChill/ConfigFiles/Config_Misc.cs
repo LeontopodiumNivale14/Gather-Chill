@@ -15,6 +15,12 @@ public partial class Config
     public bool Compact_Icons { get; set; } = false;
     public bool Overlay_OpenUponRun { get; set; } = true;
     public bool Overlay_CloseUponStop { get; set; } = true;
+    public bool Playlist_ZoneView { get; set; } = false; // Gather playlist: show the in-order list as collapsible zone sections
+
+    // Side panel docked to the game's gathering window
+    public bool GatherPanel_Show { get; set; } = true;
+    public bool GatherPanel_Locked { get; set; } = true;
+    public bool GatherPanel_LeftSide { get; set; } = false;
 
     // Safety Settings
     public bool SafetyDelay_Gather { get; set; } = false;

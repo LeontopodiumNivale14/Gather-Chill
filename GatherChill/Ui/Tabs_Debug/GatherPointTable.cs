@@ -27,7 +27,7 @@ internal class GatherPointTable
 
             // Get sorting specs
             var sortSpecs = ImGui.TableGetSortSpecs();
-            IEnumerable<KeyValuePair<uint, GatherPointInfo>> sortedData = Sheet_RouteInfo;
+            IEnumerable<KeyValuePair<uint, GatherPointEntry>> sortedData = Sheet_RouteInfo;
 
             if (sortSpecs.SpecsCount > 0)
             {

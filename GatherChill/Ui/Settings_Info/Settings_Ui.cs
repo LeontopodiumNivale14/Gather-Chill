@@ -128,6 +128,8 @@ public static partial class SettingsUi
         CompactSidebar,
         Overlay_AutoShow,
         Overlay_AutoClose,
+        GatherPanel_Show,
+        GatherPanel_Lock,
         SafetyGatherDelay,
 
         // Character Specific
@@ -140,7 +142,8 @@ public static partial class SettingsUi
         Node_SaveLoc,
         Route_UpdateAll,
         LoadExternal,
-        Node_Recording
+        Node_Recording,
+        Route_PictoColors
     };
 
     private static List<SettingEntry>? _allSettings;

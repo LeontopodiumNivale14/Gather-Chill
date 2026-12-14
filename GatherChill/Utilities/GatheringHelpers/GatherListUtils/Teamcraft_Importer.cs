@@ -31,7 +31,7 @@ internal static partial class GatherList_Util
 
     private static string NormalizeName(string name) => NonAlphaNumeric.Replace(name.ToLowerInvariant(), " ").Trim();
 
-    private static bool HasRoutes(Gather_Util.ItemClass info) => info.RouteInfo.Count != 0;
+    private static bool HasRoutes(Gather_Util.ItemEntry info) => info.RouteInfo.Count != 0;
 
     // This gets created upon each import, that way if a route gets updated post, atleast it'll find the item names
     private static NameIndex BuildNameIndex()

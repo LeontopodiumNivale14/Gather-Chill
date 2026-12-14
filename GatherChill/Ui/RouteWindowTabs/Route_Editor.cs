@@ -22,9 +22,6 @@ namespace GatherChill.Ui.RouteWindowTabs
     {
         public static uint SelectedRoute = 0;
 
-        private static uint selectedNodeId = 0;
-        private static int selectedLocationIndex = 0;
-        private static Vector3 selectedNodePos = Vector3.Zero;
 
         public static string? LastSavedAt = null;
         private static List<uint> ValidShards = new();
@@ -45,139 +42,79 @@ namespace GatherChill.Ui.RouteWindowTabs
                 SaveRouteAndNodes(routeInfo);
         }
 
-        private static void SaveRouteAndNodes(GatheringRoute routeInfo)
+        internal static void SaveRouteAndNodes(GatheringRoute routeInfo)
         {
             P.routeEditor.SaveRoute(routeInfo, C.SaveLocation);
             P.routeEditor.SaveTerritoryForRoute(routeInfo, C.NodeSaveLocation);
             LastSavedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
         }
 
-        public static void Draw()
+        /// <summary>
+        /// Aetheryte button + shard picker popup for a route.
+        /// </summary>
+        internal static void DrawAetheryteButton(GatheringRoute routeInfo)
         {
-            Custom_RouteEditor.DrawToolbar();
-            ImGui.Separator();
+            ImGui.AlignTextToFramePadding();
+            ImGui.Text("Aetheryte:");
+            ImGui.SameLine();
 
-            if (P.routeEditor.Routes.TryGetValue(SelectedRoute, out var routeInfo))
+            var name = ExcelHelper.Sheet_Aetheryte.GetRow(routeInfo.AetheryteId).PlaceName.Value.Name.ToString();
+
+            if (ImGui.Button($"[{routeInfo.AetheryteId}] {name}"))
             {
-                ImGui.Text(routeInfo.IsCustom ? $"Custom Route: {Custom_RouteEditor.Label(routeInfo)}" : $"Route: {SelectedRoute}");
-                if (ImGui.Button("Save Route"))
+                ValidShards.Clear();
+                var territory = routeInfo.TerritoryId;
+                if (territory == 399)
+                    territory = 478;
+                else if (territory == 1073)
+                    territory = 960;
+
+                foreach (var shard in TravelUtil.Aethernet.Where(x => x.Value.TerritoryId == territory))
                 {
-                    LastSavedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-                    // Custom routes can record new node positions while you add stops, so save the zone's node file too
-                    if (routeInfo.IsCustom)
-                        SaveRouteAndNodes(routeInfo);
-                    else
-                        P.routeEditor.SaveRoute(routeInfo, C.SaveLocation);
-                }
-                ImGui.SameLine();
-                if (ImGui.Button("Stop Current"))
-                {
-                    SchedulerMain.DisablePlugin();
+                    ValidShards.Add(shard.Key);
                 }
 
-                ImGui.AlignTextToFramePadding();
-                ImGui.Text("Aetheryte:");
-                ImGui.SameLine();
+                ImGui.OpenPopup("Select Shard");
+            }
 
-                var name = ExcelHelper.Sheet_Aetheryte.GetRow(routeInfo.AetheryteId).PlaceName.Value.Name.ToString();
-
-                if (ImGui.Button($"[{routeInfo.AetheryteId}] {name}"))
+            using (var shardPopup = ImRaii.Popup("Select Shard"))
+            {
+                if (shardPopup.Success)
                 {
-                    ValidShards.Clear();
-                    var territory = routeInfo.TerritoryId;
-                    if (territory == 399)
-                        territory = 478;
-                    else if (territory == 1073)
-                        territory = 960;
-
-                    foreach (var shard in TravelUtil.Aethernet.Where(x => x.Value.TerritoryId == territory))
+                    if (ValidShards.Count > 0)
                     {
-                        ValidShards.Add(shard.Key);
-                    }
-
-                    ImGui.OpenPopup("Select Shard");
-                }
-                ImGui.SameLine();
-                var flyingRequired = routeInfo.RequiresFlying;
-                if (ImGui.Checkbox("Flying Req?", ref flyingRequired))
-                {
-                    routeInfo.RequiresFlying = flyingRequired;
-                }
-
-                using (var shardPopup = ImRaii.Popup("Select Shard"))
-                {
-                    if (shardPopup.Success)
-                    {
-                        if (ValidShards.Count > 0)
+                        foreach (var shard in ValidShards)
                         {
-                            foreach (var shard in ValidShards)
+                            bool isSelected = routeInfo.AetheryteId == shard;
+                            var position = TravelUtil.Aethernet[shard].Position;
+                            var territory = TravelUtil.Aethernet[shard].TerritoryId;
+
+                            var aetheryteName = ExcelHelper.Sheet_Aetheryte.GetRow(shard).PlaceName.Value.Name.ToString();
+                            if (Player.Territory.RowId == territory)
                             {
-                                bool isSelected = routeInfo.AetheryteId == shard;
-                                var position = TravelUtil.Aethernet[shard].Position;
-                                var territory = TravelUtil.Aethernet[shard].TerritoryId;
-
-                                var aetheryteName = ExcelHelper.Sheet_Aetheryte.GetRow(shard).PlaceName.Value.Name.ToString();
-                                if (Player.Territory.RowId == territory)
-                                {
-                                    aetheryteName += $" {Player.DistanceTo(position):N2}";
-                                }
-
-                                if (ImGui.Selectable($"[{shard}] {aetheryteName}##{shard}_ID", isSelected))
-                                {
-                                    routeInfo.AetheryteId = shard;
-                                    ImGui.CloseCurrentPopup();
-                                }
+                                aetheryteName += $" {Player.DistanceTo(position):N2}";
                             }
-                        }
-                        else
-                        {
-                            ImGui.Text("Hey! You don't have any shards here");
-                            if (ImGui.Button("Close Popup"))
+
+                            if (ImGui.Selectable($"[{shard}] {aetheryteName}##{shard}_ID", isSelected))
                             {
+                                routeInfo.AetheryteId = shard;
                                 ImGui.CloseCurrentPopup();
                             }
                         }
                     }
+                    else
+                    {
+                        ImGui.Text("Hey! You don't have any shards here");
+                        if (ImGui.Button("Close Popup"))
+                        {
+                            ImGui.CloseCurrentPopup();
+                        }
+                    }
                 }
-
-                if (ImGui.BeginTabBar("Route Editor: Route Selection"))
-                {
-                    if (routeInfo.IsCustom && ImGui.BeginTabItem("Custom Route"))
-                    {
-                        Custom_RouteEditor.Draw(routeInfo);
-                        ImGui.EndTabItem();
-                    }
-
-                    if (ImGui.BeginTabItem("Details"))
-                    {
-                        RouteDetails(routeInfo);
-                        ImGui.EndTabItem();
-                    }
-
-                    // Item Info is built from the game sheets, which custom routes aren't in (the Custom Route tab shows their items)
-                    if (!routeInfo.IsCustom && ImGui.BeginTabItem("Item Info"))
-                    {
-                        ItemDetails(routeInfo);
-                        ImGui.EndTabItem();
-                    }
-
-                    if (ImGui.BeginTabItem("Node Details"))
-                    {
-                        NodeDetails(routeInfo);
-                        ImGui.EndTabItem();
-                    }
-
-                    ImGui.EndTabBar();
-                }
-            }
-            else
-            {
-                ImGui.Text("Tehe not loaded");
-                ImGui.TextDisabled("Pick a route from the Route Selector, or make one with \"New Custom Route\" above.");
             }
         }
 
-        private static void RouteDetails(GatheringRoute routeInfo)
+        internal static void RouteDetails(GatheringRoute routeInfo)
         {
             Dictionary<Job, string> JobInfo = new()
             {
@@ -342,7 +279,7 @@ namespace GatherChill.Ui.RouteWindowTabs
             }
         }
 
-        private static void ItemDetails(GatheringRoute routeInfo)
+        internal static void ItemDetails(GatheringRoute routeInfo)
         {
             if (ImGui.BeginTable("Item Details: Potentional Gather", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.Borders | ImGuiTableFlags.SizingFixedFit))
             {
@@ -394,349 +331,77 @@ namespace GatherChill.Ui.RouteWindowTabs
 
         private static bool _isGeneratingFan = false;
         private static string _fanGenStatus = string.Empty;
-        private static uint _draggedNodeId = 0;
-        private static bool AutoUpdateMissing = true;
-        private static NodeLocation nodeToRemove = null;
 
-        private static unsafe void NodeDetails(GatheringRoute routeInfo)
+        /// <summary>
+        /// Picto colour editors (group colours, fans, spheres). Shown in Settings > Route Editor Options.
+        /// </summary>
+        internal static void DrawPictoColorEditors()
         {
-            var nodes = P.routeEditor.GetNodes(routeInfo);
-
-            if (ImGui.BeginTable("Node Details", 2, ImGuiTableFlags.Borders | ImGuiTableFlags.SizingFixedFit))
+            if (ImGui.CollapsingHeader("Gather Point Color Editor"))
             {
-                ImGui.TableSetupColumn("Selectors");
-                ImGui.TableSetupColumn("Details", ImGuiTableColumnFlags.WidthStretch);
-
-                #region Node Group Selector
-
-                ImGui.TableNextRow();
-                ImGui.TableSetColumnIndex(0);
-                if (ImGui.BeginChild("Node Details", new Vector2(200, 250)))
+                foreach (var group in C.Picto_GroupColors)
                 {
-                    if (ImGui.Button("Add Missing Nodes"))
+                    ImGui.Text($"Group {group.Key}");
+                    var primary = group.Value.Primary;
+                    var secondary = group.Value.Secondary;
+
+                    ImGui.PushID($"Picto Group Colors {group.Key}");
+
+                    if (ImGui.ColorEdit4("Primary Color", ref primary))
                     {
-                        var gatheringNodes = Svc.Objects.Where(x => routeInfo.NodeIds.Contains(x.BaseId))
-                                             .Where(x => x.ObjectKind == ObjectKind.GatheringPoint);
-
-                        foreach (var node in gatheringNodes)
-                            P.routeEditor.AddNodeLocationIfMissing(routeInfo, node.BaseId, node.Position);
-                    }
-
-                    ImGui.Checkbox("Auto Update Missing", ref AutoUpdateMissing);
-                    if (AutoUpdateMissing && EzThrottler.Throttle("RouteEditor.AutoUpdateMissing", 500))
-                    {
-                        var gatheringNodes = Svc.Objects.Where(x => routeInfo.NodeIds.Contains(x.BaseId))
-                            .Where(x => x.ObjectKind == ObjectKind.GatheringPoint);
-
-                        foreach (var node in gatheringNodes)
-                            P.routeEditor.AddNodeLocationIfMissing(routeInfo, node.BaseId, node.Position);
-                    }
-
-                    if (ImGui.Button("+Group"))
-                        routeInfo.GroupCount++;
-
-                    ImGui.SameLine();
-
-                    using (var disabled = ImRaii.Disabled(routeInfo.GroupCount <= 1))
-                    {
-                        if (ImGui.Button("-Group"))
-                        {
-                            foreach (var node in nodes.Where(n => P.routeEditor.GetGroup(routeInfo, n) == routeInfo.GroupCount - 1))
-                                P.routeEditor.SetGroup(routeInfo, node.NodeId, routeInfo.GroupCount - 2);
-                            routeInfo.GroupCount--;
-                        }
-                    }
-
-                    foreach (var nodeId in routeInfo.NodeIds)
-                        ImGui.Text($"{nodeId}");
-                }
-                ImGui.EndChild();
-
-                ImGui.TableNextColumn();
-                if (ImGui.BeginTable("Node Info | Groups", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
-                {
-                    ImGui.TableSetupColumn("Node Id");
-                    ImGui.TableSetupColumn("Count");
-                    ImGui.TableSetupColumn("Group");
-                    ImGui.TableHeadersRow();
-
-                    // Validate selectedNodeId — fall back to first if missing
-                    if (selectedNodeId == 0 || nodes.All(x => x.NodeId != selectedNodeId))
-                    {
-                        var first = nodes.FirstOrDefault();
-                        selectedNodeId = first?.NodeId ?? 0;
-                        selectedLocationIndex = 0;
-                    }
-
-                    // Group the nodes by this route's groups first so we know the position within each group
-                    var groupedNodes = Enumerable.Range(0, routeInfo.GroupCount).Select(gId => (gId, nodes: nodes.Where(n => P.routeEditor.GetGroup(routeInfo, n) == gId).ToList()));
-
-                    foreach (var (groupId, locationsList) in groupedNodes)
-                    {
-                        var colors = C.Picto_GroupColors.TryGetValue(groupId, out var c) ? c : C.Picto_GroupColors[0];
-
-                        // Group header row as drop target
-                        ImGui.TableNextRow();
-                        ImGui.TableSetColumnIndex(0);
-                        ImGui.TextDisabled($"── Group {groupId} ──");
-
-                        if (ImGui.BeginDragDropTarget())
-                        {
-                            try
-                            {
-                                var payload = ImGui.AcceptDragDropPayload("GATHERING_NODE");
-                                if (payload.DataSize > 0 && _draggedNodeId != 0)
-                                {
-                                    var node = nodes.FirstOrDefault(n => n.NodeId == _draggedNodeId);
-                                    if (node != null)
-                                        P.routeEditor.SetGroup(routeInfo, node.NodeId, groupId);
-                                    _draggedNodeId = 0;
-                                }
-                            }
-                            catch { }
-                            ImGui.EndDragDropTarget();
-                        }
-
-                        // Node rows
-                        for (int i = 0; i < locationsList.Count; i++)
-                        {
-                            var nodeGroup = locationsList[i];
-                            var pictoColor = i == 0 ? colors.Primary : colors.Secondary;
-
-                            foreach (var location in nodeGroup.Locations)
-                            {
-                                PictoManager.DrawVfxCircle($"{location.Position}", location.Position, pictoColor);
-                                PictoManager.DrawGatheringFan(location, selectedNodePos);
-                                PictoManager.DrawSphere(location, selectedNodePos);
-                            }
-
-                            ImGui.PushID($"{nodeGroup.NodeId}");
-
-                            ImGui.TableNextRow();
-                            ImGui.TableSetColumnIndex(0);
-                            if (selectedNodeId == nodeGroup.NodeId)
-                                ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.GetColorU32(new Vector4(0.0f, 1.0f, 0.2f, 0.25f)));
-
-                            // Button is both the select trigger and drag source
-                            ImGui.Button($"{nodeGroup.NodeId}");
-
-                            if (ImGui.IsItemClicked() && selectedNodeId != nodeGroup.NodeId)
-                            {
-                                selectedNodeId = nodeGroup.NodeId;
-                                selectedLocationIndex = 0;
-                            }
-
-                            if (ImGui.BeginDragDropSource())
-                            {
-                                byte[] dummyData = new byte[1];
-                                ImGui.SetDragDropPayload("GATHERING_NODE", dummyData, (ImGuiCond)0);
-                                _draggedNodeId = nodeGroup.NodeId;
-                                ImGui.Text($"Node {nodeGroup.NodeId} → Group ?");
-                                ImGui.EndDragDropSource();
-                            }
-
-                            // Order is a route thing, so these swap entries in routeInfo.NodeIds
-                            ImGui.SameLine();
-                            if (ImGui.ArrowButton("##up", ImGuiDir.Up))
-                            {
-                                var idx = nodes.IndexOf(nodeGroup);
-                                // Find the previous node in the same group
-                                var prevIdx = idx - 1;
-                                var group = P.routeEditor.GetGroup(routeInfo, nodeGroup);
-                                while (prevIdx >= 0 && P.routeEditor.GetGroup(routeInfo, nodes[prevIdx]) != group)
-                                    prevIdx--;
-
-                                if (prevIdx >= 0)
-                                    SwapNodeOrder(routeInfo, nodes[prevIdx].NodeId, nodeGroup.NodeId);
-                            }
-                            ImGui.SameLine();
-                            if (ImGui.ArrowButton("##down", ImGuiDir.Down))
-                            {
-                                var idx = nodes.IndexOf(nodeGroup);
-                                // Find the next node in the same group
-                                var nextIdx = idx + 1;
-                                var group = P.routeEditor.GetGroup(routeInfo, nodeGroup);
-                                while (nextIdx < nodes.Count && P.routeEditor.GetGroup(routeInfo, nodes[nextIdx]) != group)
-                                    nextIdx++;
-
-                                if (nextIdx < nodes.Count)
-                                    SwapNodeOrder(routeInfo, nodes[nextIdx].NodeId, nodeGroup.NodeId);
-                            }
-
-                            ImGui.TableNextColumn();
-                            ImGui_Ice.Table_VertCenterText($"{nodeGroup.Locations.Count}");
-
-                            ImGui.PopID();
-                        }
-                    }
-
-                    ImGui.EndTable();
-                }
-
-                #endregion
-
-                #region Location Editor
-
-                ImGui.TableNextRow();
-                ImGui.TableSetColumnIndex(0);
-
-                if (ImGui.Button("Stop Navmesh"))
-                {
-                    P.navmesh.PathStop();
-                }
-
-                if (nodes.Count == 0)
-                {
-                    ImGui.TextDisabled("No nodes added yet.");
-                    ImGui.EndTable();
-                    return;
-                }
-
-                if (selectedNodeId == 0 || nodes.All(x => x.NodeId != selectedNodeId))
-                {
-                    selectedNodeId = nodes[0].NodeId;
-                    selectedLocationIndex = 0;
-                }
-
-                var selectedNode = nodes.FirstOrDefault(x => x.NodeId == selectedNodeId);
-                if (selectedNode != null)
-                {
-                    // Clamp index in case locations changed
-                    if (selectedLocationIndex >= selectedNode.Locations.Count)
-                        selectedLocationIndex = Math.Max(0, selectedNode.Locations.Count - 1);
-
-                    ImGui.Text($"Node: {selectedNodeId}");
-
-                    for (int i = 0; i < selectedNode.Locations.Count; i++)
-                    {
-                        var loc = selectedNode.Locations[i];
-                        bool isSelected = selectedLocationIndex == i;
-
-                        if (ImGui.Selectable($"{loc.Position.X:N2} {loc.Position.Y:N2} {loc.Position.Z:N2}##loc{i}", isSelected))
-                        {
-                            selectedLocationIndex = i;
-                        }
-                        if (ImGui.IsItemClicked(ImGuiMouseButton.Right) && ImGui.IsItemHovered())
-                        {
-                            nodeToRemove = selectedNode.Locations[i];
-                            ImGui.OpenPopup("Remove Node Location");
-                        }
-                    }
-                    if (ImGui.BeginPopup("Remove Node Location"))
-                    {
-                        if (ImGui.Button("Remove Node"))
-                        {
-                            selectedNode.BlacklistNode.Add(nodeToRemove);
-                            selectedNode.Locations.Remove(nodeToRemove);
-
-                            if (selectedLocationIndex >= selectedNode.Locations.Count)
-                                selectedLocationIndex = Math.Max(0, selectedNode.Locations.Count - 1);
-
-                            nodeToRemove = null;
-                            ImGui.CloseCurrentPopup();
-                        }
-
-                        ImGui.EndPopup();
-                    }
-                }
-
-                #endregion
-
-                #region Node Editor Itself
-
-                ImGui.TableNextColumn();
-                if (selectedNode == null || selectedNode.Locations.Count == 0)
-                {
-                    ImGui.TextDisabled("No locations for this node.");
-                    ImGui.EndTable();
-                    return;
-                }
-
-                var editorNode = selectedNode.Locations[selectedLocationIndex];
-                if (editorNode != null)
-                {
-                    selectedNodePos = editorNode.Position;
-                    DrawLocationEditor(editorNode);
-                }
-
-                #endregion
-
-                #region Picto Editor
-
-                ImGui.TableNextRow();
-                ImGui.TableSetColumnIndex(0);
-
-                if (ImGui.CollapsingHeader("Gather Point Color Editor"))
-                {
-                    foreach (var group in C.Picto_GroupColors)
-                    {
-                        ImGui.Text($"Group {group.Key}");
-                        var primary = group.Value.Primary;
-                        var secondary = group.Value.Secondary;
-
-                        ImGui.PushID($"Picto Group Colors {group.Key}");
-
-                        if (ImGui.ColorEdit4("Primary Color", ref primary))
-                        {
-                            C.Picto_GroupColors[group.Key].Primary = primary;
-                            C.SaveDebounced();
-                        }
-
-                        if (ImGui.ColorEdit4("Secondary Color", ref secondary))
-                        {
-                            C.Picto_GroupColors[group.Key].Secondary = secondary;
-                            C.SaveDebounced();
-                        }
-
-                        ImGui.PopID();
-                    }
-                }
-
-                ImGui.TableNextColumn();
-
-                if (ImGui.CollapsingHeader("Picto Editor Pt. 2"))
-                {
-                    var color_GatherFan = C.Picto_GatherFanColor;
-                    if (ImGui.ColorEdit4("Gathering Fan", ref color_GatherFan))
-                    {
-                        C.Picto_GatherFanColor = color_GatherFan;
+                        C.Picto_GroupColors[group.Key].Primary = primary;
                         C.SaveDebounced();
                     }
 
-                    var color_FlightFan = C.Picto_FlightFanColor;
-                    if (ImGui.ColorEdit4("Landing Fan", ref color_FlightFan))
+                    if (ImGui.ColorEdit4("Secondary Color", ref secondary))
                     {
-                        C.Picto_FlightFanColor = color_FlightFan;
+                        C.Picto_GroupColors[group.Key].Secondary = secondary;
                         C.SaveDebounced();
                     }
 
-                    var color_SelectedFan = C.Picto_SelectedFan;
-                    if (ImGui.ColorEdit4("Selected Fan", ref color_SelectedFan))
-                    {
-                        C.Picto_SelectedFan = color_SelectedFan;
-                        C.SaveDebounced();
-                    }
+                    ImGui.PopID();
+                }
+            }
 
-                    var color_GeneralSphere = C.Picto_GeneralSphere;
-                    if (ImGui.ColorEdit4("General Sphere", ref color_GeneralSphere))
-                    {
-                        C.Picto_GeneralSphere = color_GeneralSphere;
-                        C.SaveDebounced();
-                    }
-
-                    var color_SelectedSphere = C.Picto_SelectedSphere;
-                    if (ImGui.ColorEdit4("Selected Sphere", ref color_SelectedSphere))
-                    {
-                        C.Picto_SelectedSphere = color_SelectedSphere;
-                        C.SaveDebounced();
-                    }
+            if (ImGui.CollapsingHeader("Fan & Sphere Colors"))
+            {
+                var color_GatherFan = C.Picto_GatherFanColor;
+                if (ImGui.ColorEdit4("Gathering Fan", ref color_GatherFan))
+                {
+                    C.Picto_GatherFanColor = color_GatherFan;
+                    C.SaveDebounced();
                 }
 
-                #endregion
+                var color_FlightFan = C.Picto_FlightFanColor;
+                if (ImGui.ColorEdit4("Landing Fan", ref color_FlightFan))
+                {
+                    C.Picto_FlightFanColor = color_FlightFan;
+                    C.SaveDebounced();
+                }
 
-                ImGui.EndTable();
+                var color_SelectedFan = C.Picto_SelectedFan;
+                if (ImGui.ColorEdit4("Selected Fan", ref color_SelectedFan))
+                {
+                    C.Picto_SelectedFan = color_SelectedFan;
+                    C.SaveDebounced();
+                }
+
+                var color_GeneralSphere = C.Picto_GeneralSphere;
+                if (ImGui.ColorEdit4("General Sphere", ref color_GeneralSphere))
+                {
+                    C.Picto_GeneralSphere = color_GeneralSphere;
+                    C.SaveDebounced();
+                }
+
+                var color_SelectedSphere = C.Picto_SelectedSphere;
+                if (ImGui.ColorEdit4("Selected Sphere", ref color_SelectedSphere))
+                {
+                    C.Picto_SelectedSphere = color_SelectedSphere;
+                    C.SaveDebounced();
+                }
             }
         }
+
         /// <summary>
         /// Position/flying/fan editor for one node location. Shared by the Route Editor and the Node Editor.
         /// </summary>
@@ -935,7 +600,7 @@ namespace GatherChill.Ui.RouteWindowTabs
             #endregion
         }
 
-        private static void SwapNodeOrder(GatheringRoute route, uint nodeA, uint nodeB)
+        internal static void SwapNodeOrder(GatheringRoute route, uint nodeA, uint nodeB)
         {
             var idxA = route.NodeIds.IndexOf(nodeA);
             var idxB = route.NodeIds.IndexOf(nodeB);
