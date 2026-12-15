@@ -1,5 +1,4 @@
-﻿using ECommons.Automation;
-using ECommons.GameHelpers;
+﻿using ECommons.GameHelpers;
 using ECommons.Throttlers;
 using GatherChill.Scheduler.Handlers;
 using GatherChill.Utilities.Tools;

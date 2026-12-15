@@ -95,7 +95,104 @@ public static partial class Gather_Util
             [GatherBuffId.FieldMasteryIII] = new(),
         };
 
+        /// <summary>Starting point for assist mode's Custom profile: nothing is cast until the user checks it.</summary>
+        public static ProfileClass CreateCustomDefault()
+        {
+            var profile = new ProfileClass();
+            foreach (var settings in profile.Buffs.Values)
+            {
+                settings.Enabled = false;
+                settings.MinIntegrity = 0;
+            }
+
+            return profile;
+        }
+
         /// <summary>One line per planner buff: available, or the first reason the planner drops it. Used by the calculator export.</summary>
+    }
+
+    /// <summary>
+    /// Buffs that share one status: only one of each group can be up, so the Custom profile treats them as "pick one".
+    /// Highest tier first, which is also the order the Custom cast list tries them in.
+    /// </summary>
+    public static readonly GatherBuffId[][] PickOneBuffGroups =
+    {
+        new[] { GatherBuffId.FieldMasteryIII, GatherBuffId.FieldMasteryII, GatherBuffId.FieldMasteryI },
+        new[] { GatherBuffId.YieldII, GatherBuffId.YieldI },
+    };
+
+    /// <summary>
+    /// Assist mode's Custom buff mode: turns the Custom profile straight into a cast list, no planner involved.
+    /// Same cast order the planner uses (start-of-node buffs, then Wise, Ageless, Bountiful), so the executor treats it exactly like a planned profile.
+    /// A checked buff is skipped only when the level is too low, the node is below its Min integrity, or (Tidings) the boon chance is below the minimum.
+    /// The executor still checks GP, "status already up" and "start of node only" every tick.
+    /// </summary>
+    public static (GatherProfile Profile, List<string> Skipped) BuildCustomProfile(ProfileClass profile, int level, int maxIntegrity, int boonChance)
+    {
+        var result = new GatherProfile { Name = "Custom" };
+        var skipped = new List<string>();
+
+        bool Usable(GatherBuffId id)
+        {
+            // A buff missing from the profile counts as unchecked here (IsEnabled treats missing as on, which is right for the planner, not for a fixed list)
+            if (!profile.Buffs.TryGetValue(id, out var settings) || !settings.Enabled)
+                return false;
+
+            // level is BELOW what the action needs
+            if (GathActionDict.TryGetValue(id, out var info) && level < info.RequiredLv)
+            {
+                skipped.Add($"{id}: needs level {info.RequiredLv}");
+                return false;
+            }
+
+            if (!profile.IsAllowed(id, maxIntegrity))
+            {
+                skipped.Add($"{id}: max integrity {maxIntegrity} is below its minimum");
+                return false;
+            }
+
+            // boon chance is BELOW the Tidings minimum
+            if (id == GatherBuffId.Tidings && boonChance < profile.TidingsMinBoon)
+            {
+                skipped.Add($"{id}: boon {boonChance}% is below {profile.TidingsMinBoon}%");
+                return false;
+            }
+
+            return true;
+        }
+
+        void Add(GatherBuffId id, uint maxUses)
+        {
+            result.BuffPriority.Add(id);
+            result.MaxUses[id] = maxUses;
+        }
+
+        // Start-of-node buffs: one cast each. Shared-status groups take the first usable tier.
+        foreach (var group in PickOneBuffGroups)
+        {
+            var pick = group.FirstOrDefault(Usable, GatherBuffId.Unknown);
+            if (pick != GatherBuffId.Unknown)
+                Add(pick, 1);
+        }
+
+        foreach (var id in new[] { GatherBuffId.BoonIncrease_1, GatherBuffId.BoonIncrease_2, GatherBuffId.Tidings })
+        {
+            if (Usable(id))
+                Add(id, 1);
+        }
+
+        // Wise is a free proc (0 = no cap); it sits before Ageless like in the planner's order
+        if (Usable(GatherBuffId.BonusIntegrity_Chance))
+            Add(GatherBuffId.BonusIntegrity_Chance, 0);
+
+        // Repeatables: Max casts from the profile, 0 = keep casting while there's GP
+        if (Usable(GatherBuffId.BonusIntegrity))
+            Add(GatherBuffId.BonusIntegrity, profile.Buffs[GatherBuffId.BonusIntegrity].MaxUse); // Usable() already made sure the key exists
+
+        if (Usable(GatherBuffId.BYII))
+            Add(GatherBuffId.BYII, profile.Buffs[GatherBuffId.BYII].MaxUse);
+
+        return (result, skipped);
     }
 
     public class BuffFolder

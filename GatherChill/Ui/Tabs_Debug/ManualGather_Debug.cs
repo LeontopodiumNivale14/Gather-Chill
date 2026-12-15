@@ -7,22 +7,31 @@ namespace GatherChill.Ui.Tabs_Debug
     {
         public static void Draw()
         {
-            if (ImGui.Button("Queue Manual Gathering"))
+            var passive = C.PassiveAssist;
+            if (ImGui.Checkbox("Passive assist", ref passive))
             {
-                Task_ManualGather.Enqueue();
+                C.PassiveAssist = passive;
+                C.Save();
             }
 
             ImGui.SameLine();
-            if (ImGui.Button("Stop Manual Gather"))
-            {
-                SchedulerMain.DisablePlugin();
-            }
+            ImGui.Text($"Status: {Task_ManualGather.Status}");
 
             ImGui.SameLine();
             if (ImGui.Button("Clear remembered item"))
             {
                 Task_ManualGather.ClearRememberedItem();
             }
+
+            // Same calls the IPC makes, to test pausing without another plugin
+            if (ImGui.Button("Pause (debug)"))
+                Task_ManualGather.AddBlocker("Debug");
+            ImGui.SameLine();
+            if (ImGui.Button("Resume (debug)"))
+                Task_ManualGather.RemoveBlocker("Debug");
+            ImGui.SameLine();
+            if (ImGui.Button("Clear all pauses"))
+                Task_ManualGather.ClearBlockers();
 
             ImGui.Separator();
             ImGui.Text("Settings");
@@ -41,10 +50,17 @@ namespace GatherChill.Ui.Tabs_Debug
                 C.SaveDebounced();
             }
 
-            var preBuff = C.PreBuff;
-            if (ImGui.Checkbox("Pre-buff on lowest values", ref preBuff))
+            var autoInteract = C.AutoInteract;
+            if (ImGui.Checkbox("Auto interact with nodes in reach", ref autoInteract))
             {
-                C.PreBuff = preBuff;
+                C.AutoInteract = autoInteract;
+                C.Save();
+            }
+
+            var buffCollectables = C.BuffWithCollectables;
+            if (ImGui.Checkbox("Buff with a collectable in the window", ref buffCollectables))
+            {
+                C.BuffWithCollectables = buffCollectables;
                 C.Save();
             }
 
@@ -53,27 +69,6 @@ namespace GatherChill.Ui.Tabs_Debug
             {
                 C.CrystalMode = crystalMode;
                 C.Save();
-            }
-
-            var buffWithCollectable = C.BuffWithCollectables;
-            if (ImGui.Checkbox("Pre-buff even with collectables in the window", ref buffWithCollectable))
-            {
-                C.BuffWithCollectables = buffWithCollectable;
-                C.SaveDebounced();
-            }
-            ImGui.SameLine();
-            ImGui.Text("(hold Shift while clicking the node to flip this for that node)");
-
-            if (ImGui.Button("Buff collectable nodes: this node only"))
-            {
-                C.BuffCollectablesOnce = true;
-                C.Save();
-            }
-
-            if (C.BuffCollectablesOnce)
-            {
-                ImGui.SameLine();
-                ImGui.Text("armed, clears when the node ends");
             }
 
             ImGui.Separator();

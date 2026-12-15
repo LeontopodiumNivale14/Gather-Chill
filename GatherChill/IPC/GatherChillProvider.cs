@@ -2,6 +2,7 @@ using ECommons.ExcelServices;
 using ECommons.EzIpcManager;
 using GatherChill.Enums;
 using GatherChill.Scheduler;
+using GatherChill.Scheduler.Tasks;
 using GatherChill.Utilities.GatheringHelpers.GatherListUtils;
 using System.Collections.Generic;
 
@@ -14,7 +15,7 @@ namespace GatherChill.IPC;
 /// </summary>
 public class GatherChillProvider
 {
-    private const int Version = 6;
+    private const int Version = 7;
 
     public GatherChillProvider() => EzIPC.Init(this, "GatherChill");
 
@@ -34,6 +35,34 @@ public class GatherChillProvider
     /// </summary>
     [EzIPC]
     public bool CanGather(uint itemId) => GatherList_Util.CanGather(itemId);
+
+    #endregion
+
+    #region Passive assist
+
+    /// <summary>
+    /// Pauses passive assist until <see cref="ResumePassiveAssist"/> is called with the same name.
+    /// Several plugins can pause it at once; it only resumes once all of them have resumed it.
+    /// Pass your plugin's name, it's shown to the user as "Paused by ...".
+    /// </summary>
+    [EzIPC]
+    public void PausePassiveAssist(string pluginName) => Task_ManualGather.AddBlocker(pluginName);
+
+    /// <summary>Lifts your pause (same name you paused with). Safe to call when you never paused.</summary>
+    [EzIPC]
+    public void ResumePassiveAssist(string pluginName) => Task_ManualGather.RemoveBlocker(pluginName);
+
+    /// <summary>True while any plugin has passive assist paused.</summary>
+    [EzIPC]
+    public bool IsPassiveAssistPaused() => Task_ManualGather.IsBlocked;
+
+    /// <summary>Names of the plugins currently pausing passive assist.</summary>
+    [EzIPC]
+    public string[] GetPassiveAssistPausers() => Task_ManualGather.Blockers();
+
+    /// <summary>True while passive assist is actually helping (setting on, MIN/BTN, not paused, plugin not busy).</summary>
+    [EzIPC]
+    public bool IsPassiveAssistActive() => Task_ManualGather.Status == Task_ManualGather.AssistStatus.Assisting;
 
     #endregion
 

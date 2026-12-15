@@ -21,6 +21,7 @@ public partial class Config
     public bool GatherPanel_Show { get; set; } = true;
     public bool GatherPanel_Locked { get; set; } = true;
     public bool GatherPanel_LeftSide { get; set; } = false;
+    public bool GatherPanel_HideInactive { get; set; } = true; // hide the assist settings while assist isn't helping (off, paused, plugin busy)
 
     // Safety Settings
     public bool SafetyDelay_Gather { get; set; } = false;

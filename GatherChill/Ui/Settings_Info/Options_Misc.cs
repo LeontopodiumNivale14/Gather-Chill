@@ -107,7 +107,7 @@ public static partial class SettingsUi
     {
         Label = "Lock Gathering Window Panel",
         Category = MiscOption,
-        Keywords = new[] { "Panel", "Side", "Dock", "Lock", "Snap", "Left", "Right" },
+        Keywords = new[] { "Panel", "Side", "Dock", "Lock", "Snap", "Left", "Right", "Hide", "Assist" },
         Draw = () =>
         {
             using (Dalamud.Interface.Utility.Raii.ImRaii.Disabled(!C.GatherPanel_Show))
@@ -126,6 +126,14 @@ public static partial class SettingsUi
                     C.GatherPanel_LeftSide = left;
                     C.Save();
                 }
+
+                var hide = C.GatherPanel_HideInactive;
+                if (ImGui.Checkbox("Hide assist settings while assist isn't active", ref hide))
+                {
+                    C.GatherPanel_HideInactive = hide;
+                    C.Save();
+                }
+                ImGuiEx.HelpMarker("When Passive Assist is off, paused, or Gather & Chill is running something else, the panel only shows its header, the Passive Assist switch (when off) and the collectable target.");
             }
         }
     };

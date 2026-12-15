@@ -39,7 +39,7 @@ namespace GatherChill.Scheduler
 
             ReplayRecorder.EndSession("Stopped");
 
-            Task_ManualGather.Unregister();
+            // Assist mode is passive now (Task_ManualGather.PassiveTick): its listeners stay registered and it picks up again once we're idle
 
         }
 
@@ -71,7 +71,6 @@ namespace GatherChill.Scheduler
                 IceState.Start => Task_Start.Enqueue,
                 IceState.Teleport => Task_Teleport.Enqueue,
                 IceState.Gather => Task_GatherRoute.NormalItem_Enqueue,
-                IceState.ManualGather => Task_ManualGather.Enqueue,
                 _ => DisablePlugin
             };
             enqueue();

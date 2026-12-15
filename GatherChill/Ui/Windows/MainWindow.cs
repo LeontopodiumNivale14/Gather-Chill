@@ -171,26 +171,8 @@ namespace GatherChill.Ui.Windows
 
         public override void Draw()
         {
-            using var colors = ImGui_Ice.PushChildBG();
-            if (C.UseIceTheme)
-            {
-                colors.Push(ImGuiCol.HeaderHovered, Theme_Colors.HeaderHovered);
-                colors.Push(ImGuiCol.HeaderActive, Theme_Colors.HeaderActive);
-                colors.Push(ImGuiCol.Button, Theme_Colors.ButtonBg);
-                colors.Push(ImGuiCol.ButtonHovered, Theme_Colors.ButtonHovered);
-                colors.Push(ImGuiCol.ButtonActive, Theme_Colors.ButtonActive);
-                colors.Push(ImGuiCol.WindowBg, Theme_Colors.DarkSlate);
-                colors.Push(ImGuiCol.FrameBg, Theme_Colors.FrameBg);
-                colors.Push(ImGuiCol.FrameBgHovered, Theme_Colors.FrameBgHovered);
-                colors.Push(ImGuiCol.FrameBgActive, Theme_Colors.FrameBgActive);
-                colors.Push(ImGuiCol.CheckMark, Theme_Colors.IceBlue);
-                colors.Push(ImGuiCol.Text, Theme_Colors.FrostWhite);
-                colors.Push(ImGuiCol.PopupBg, Theme_Colors.PopupBg);
-                colors.Push(ImGuiCol.Header, Theme_Colors.HeaderBg);
-                colors.Push(ImGuiCol.HeaderActive, Theme_Colors.HeaderActive);
-            }
-
-            using var style = C.UseIceTheme ? ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, 4.0f) : default;
+            // Same theme the gathering side panel uses (Theme_Colors.PushIceTheme). Null when the Ice theme is off.
+            using var theme = Theme_Colors.PushIceTheme();
 
             SelectableSidebar();
             ImGui.SameLine();

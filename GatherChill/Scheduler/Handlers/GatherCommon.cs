@@ -230,8 +230,16 @@ namespace GatherChill.Scheduler.Handlers
 
         #region Gathering Buffs
 
-        internal static bool PlanAndCheckBuffs(Utilities.ExtraAddons.Gathering gather, GatherNodeKind kind, uint windowItemId, int gatherChance, int boonChance, int gatherAmount, int remaining)
+        /// <param name="assistMode">True when assist mode is the caller. Only then can the Custom buff mode apply; routes always plan.</param>
+        internal static bool PlanAndCheckBuffs(Utilities.ExtraAddons.Gathering gather, GatherNodeKind kind, uint windowItemId, int gatherChance, int boonChance, int gatherAmount, int remaining, bool assistMode = false)
         {
+            // Custom buff mode: a fixed cast list, so there's nothing to re-plan and no Bountiful bonus to measure
+            if (assistMode && C.AssistBuffMode == AssistBuffMode.Custom)
+            {
+                SelectedProfile ??= CustomProfile(gather, kind, gatherChance, boonChance, gatherAmount, remaining);
+                return CheckGatheringBuffs(gather, windowItemId);
+            }
+
             SelectedProfile ??= PlanProfile(gather, kind, windowItemId, gatherChance, boonChance, gatherAmount, remaining);
 
             // Runs before the buff check, so the amount remembered is the one from before this tick's cast.
@@ -427,6 +435,69 @@ namespace GatherChill.Scheduler.Handlers
             }, $"Expected {expectedTotal:F1} / need {remaining}, GP {result.Gp}" + (credit > 0 ? $" (re-planned: Bountiful Yield gave +{credit})" : ""));
 
             return result.Profile;
+        }
+
+        /// <summary>
+        /// Assist mode's Custom buff mode: the checked buffs in C.User_CustomProfile, in the planner's cast order.
+        /// No rules and no planner. The executor (CheckGatheringBuffs) still does the GP / status / start-of-node checks.
+        /// </summary>
+        private static GatherProfile CustomProfile(Utilities.ExtraAddons.Gathering gather, GatherNodeKind kind, int gatherChance, int boonChance, int gatherAmount, int remaining)
+        {
+            const string tag = "Gather: Plan";
+
+            ResetCasts();
+
+            // Nothing to measure or credit: the list doesn't change with the Bountiful bonus
+            _byiiMeasure = false;
+            _byiiCredit = 0;
+
+            var maxIntegrity = (int)gather.TotalIntegrity;
+            var integrity = (int)gather.CurrentIntegrity;
+            var gp = Utils.GetGp();
+
+            var (profile, skipped) = Gather_Util.BuildCustomProfile(C.User_CustomProfile, Player.Level, maxIntegrity, boonChance);
+            _planHadBYII = profile.BuffPriority.Contains(GatherBuffId.BYII);
+
+            var buffs = profile.BuffPriority
+                .Select(buff =>
+                {
+                    var count = profile.MaxUses.GetValueOrDefault(buff);
+                    return count == 0 ? $"{buff} (no cap)" : $"{buff} x{count}";
+                })
+                .ToList();
+
+            foreach (var line in skipped)
+                IceLogging.Verbose($"Custom: skipped {line}", tag);
+
+            IceLogging.Debug($"Custom buff list: [{string.Join(", ", buffs)}] | Kind: {kind} | Max integrity: {maxIntegrity} | GP: {gp}", tag);
+
+            var reasons = new List<string> { "Custom buff mode: rules and planner skipped" };
+            reasons.AddRange(skipped.Select(x => $"Skipped {x}"));
+
+            ReplayRecorder.AddPlan(new ReplayPlan
+            {
+                Level = Player.Level,
+                Gp = (int)gp,
+                Attempts = integrity,
+                MaxIntegrity = maxIntegrity,
+                GatherChance = gatherChance,
+                BoonChance = boonChance,
+                BaseYield = gatherAmount,
+                Need = remaining,
+                ProfileName = "Custom",
+                RuleReasons = reasons,
+                ProfileJson = JsonConvert.SerializeObject(C.User_CustomProfile),
+                Buffs = buffs,
+                ExpectedYield = 0,
+                PlannedGp = 0,
+                MeetsNeed = false,
+                ActiveBuffs = Gather_Util.GathActionDict
+                    .Where(kv => kv.Value.StatusId != 0 && Utils.HasStatusId(kv.Value.StatusId))
+                    .Select(kv => kv.Key.ToString())
+                    .ToList(),
+            }, $"Custom buff list: {(buffs.Count == 0 ? "nothing checked" : string.Join(", ", buffs))}");
+
+            return profile;
         }
 
         /// <summary>

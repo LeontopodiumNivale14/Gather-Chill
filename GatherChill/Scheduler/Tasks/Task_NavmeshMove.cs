@@ -188,11 +188,12 @@ namespace GatherChill.Scheduler.Tasks
             if (EzThrottler.Throttle("Moving to Elysion entry", 1000))
             {
                 IceLogging.Verbose("Moving to the Elysion entry", tag);
-                P.navmesh.PathfindAndMoveCloseTo(entry?.Position ?? standPos, false, interactDistance - 1);
+                P.navmesh.PathfindAndMoveCloseTo(entry?.Position ?? standPos, true, interactDistance - 1);
             }
             return false;
         }
 
+        /*
         public static unsafe bool EnterElysion()
         {
             const string tag = "Navmesh: Entering Elysion";
@@ -246,6 +247,7 @@ namespace GatherChill.Scheduler.Tasks
                 P.navmesh.PathfindAndMoveCloseTo(entry?.Position ?? standPos, true, interactDistance - 1);
             }
         }
+        */
 
         public static unsafe bool LeaveIdyllshire(uint aetherShard)
         {

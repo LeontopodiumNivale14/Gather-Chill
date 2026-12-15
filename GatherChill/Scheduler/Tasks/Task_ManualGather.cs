@@ -1,7 +1,7 @@
 ﻿using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
-using Dalamud.Game.ClientState.Keys;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
 using ECommons.ExcelServices;
 using ECommons.GameHelpers;
 using ECommons.Throttlers;
@@ -18,13 +18,53 @@ using static ECommons.UIHelpers.AddonMasterImplementations.AddonMaster;
 
 namespace GatherChill.Scheduler.Tasks;
 
+/// <summary>
+/// Assist mode, passive: no start/stop. Every framework tick (GatherChill.Tick -> PassiveTick) it checks whether it may help
+/// (setting on, on MIN/BTN, the plugin isn't busy with a route/task/navigation/IPC job) and, if so, does the same work
+/// the old ManualGather task did: lock/remember the item you click, buff, gather it, hidden finder, consumables between nodes.
+/// The gathering-window listeners stay registered for the whole session and ignore everything while it isn't assisting.
+/// </summary>
 internal class Task_ManualGather
 {
-    public static void Enqueue()
+    internal enum AssistStatus
     {
-        P.taskManager.Enqueue(() => RegisterAddons(), "Registering Addons");
-        P.taskManager.Enqueue(() => ManualGather_Task(), "Gather Task: Manual");
+        Off,          // Passive Assist setting is off
+        NotGatherer,  // not on MIN/BTN
+        Blocked,      // another plugin paused it over IPC (PausePassiveAssist)
+        Busy,         // the plugin is running something else (route, queued tasks, navigation, IPC job)
+        Assisting,
     }
+
+    /// <summary>What passive assist is doing right now (for the UI).</summary>
+    internal static AssistStatus Status { get; private set; } = AssistStatus.Off;
+
+    /// <summary>Short status text + tooltip for the UI.</summary>
+    internal static (string Text, string Tooltip) StatusLabel() => Status switch
+    {
+        AssistStatus.Assisting => ("Assisting", "Assist is helping with your gathering."),
+        AssistStatus.Busy => ("Paused", "Paused while Gather & Chill runs something else (route, task or navigation). It picks up again when that's done."),
+        AssistStatus.Blocked => ("Paused", $"Paused by {string.Join(", ", Blockers())}. It picks up again once they let go."),
+        AssistStatus.NotGatherer => ("Waiting", "Waiting: switch to Miner or Botanist."),
+        _ => ("Off", "Passive Assist is turned off."),
+    };
+
+    // Consumables/cordials between nodes only run in zones that have gathering nodes for your current job,
+    // so idling in a city on MIN/BTN never eats food. Built from Sheet_RouteInfo, rebuilt if the route count changes.
+    private static Dictionary<Job, HashSet<uint>> _gatherTerritories = new();
+    // Same idea for auto interact: the node ids each job can gather, so a Miner never opens a Botanist node
+    private static Dictionary<Job, HashSet<uint>> _gatherNodeIds = new();
+    private static int _gatherTerritoriesRouteCount = -1;
+
+    // Plugins that paused passive assist over IPC (case-insensitive names). Assist resumes once this is empty.
+    private static readonly HashSet<string> _blockers = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object _blockersLock = new();
+
+    // Auto interact: same reach the route task uses
+    private const float InteractRange = 3.4f;
+
+    // The node we last gathered. Skipped by auto interact until it's gone or we walk away,
+    // so closing the window early doesn't pop it straight back open.
+    private static ulong _lastNodeObjectId = 0;
 
     #region State
 
@@ -39,9 +79,6 @@ internal class Task_ManualGather
 
     // Hidden Finder was sent but never registered: stop waiting after this long
     private const long HiddenWaitMs = 1500;
-
-    // Within this many yalms of a targetable node counts as "at the node" (interaction is ~3.4)
-    private const float LatchRange = 6f;
 
     private static readonly ConditionFlag[] DontUseItems =
     {
@@ -89,18 +126,10 @@ internal class Task_ManualGather
     private static string _slotSignature = string.Empty;
     private static bool _questBlocked = false;
 
-    // Pre-buff plan: the stand-in item and the lowest values across the window
-    private static uint _testItemId = 0;
-    private static int _minChance;
-    private static int _minBoon;
-
     // Hidden Finder
     private static bool _hiddenSent;
     private static long _hiddenSentMs = 0;
     private static bool _hiddenUsed;
-
-    // Shift was held while a gathering node was targeted, before the gathering condition came up. Lasts until the node ends.
-    private static bool _shiftLatched = false;
 
     private static string LastDecision = string.Empty;
 
@@ -145,6 +174,49 @@ internal class Task_ManualGather
         DecisionLog("Remembered item cleared");
     }
 
+    /// <summary>Another plugin pauses passive assist. Several can hold it at once; it resumes when all have let go.</summary>
+    internal static void AddBlocker(string owner)
+    {
+        owner = string.IsNullOrWhiteSpace(owner) ? "Unknown plugin" : owner.Trim();
+        lock (_blockersLock)
+        {
+            if (_blockers.Add(owner))
+                IceLogging.Info($"Passive assist paused by {owner}", Tag);
+        }
+    }
+
+    internal static void RemoveBlocker(string owner)
+    {
+        owner = string.IsNullOrWhiteSpace(owner) ? "Unknown plugin" : owner.Trim();
+        lock (_blockersLock)
+        {
+            if (_blockers.Remove(owner))
+                IceLogging.Info($"Passive assist resumed by {owner}", Tag);
+        }
+    }
+
+    /// <summary>Drops every pause (debug, or for when a plugin unloaded without resuming).</summary>
+    internal static void ClearBlockers()
+    {
+        lock (_blockersLock)
+            _blockers.Clear();
+    }
+
+    internal static bool IsBlocked
+    {
+        get { lock (_blockersLock) return _blockers.Count > 0; }
+    }
+
+    internal static string[] Blockers()
+    {
+        lock (_blockersLock)
+            return _blockers.ToArray();
+    }
+
+    /// <summary>Registers the gathering-window listeners once, at plugin load. They stay for the whole session.</summary>
+    public static void Register() => RegisterAddons();
+
+    /// <summary>Plugin unload only.</summary>
     public static void Unregister()
     {
         if (!Gather_Helper.ManualAddonRegistered)
@@ -158,30 +230,67 @@ internal class Task_ManualGather
 
     #endregion
 
-    #region Task Loop
+    #region Passive Loop
 
-    private static bool ManualGather_Task()
+    /// <summary>Called every framework tick (Player.Available) from GatherChill.Tick, after the scheduler.</summary>
+    internal static void PassiveTick()
     {
-        if (!Player.Available)
-            return false;
+        var status = CurrentStatus();
 
-        if (!IsGatherer())
-            return false;
+        if (status != AssistStatus.Assisting)
+        {
+            // Just stopped helping (route started, job swapped, setting off): drop the node we were on, so nothing carries over
+            if (Status == AssistStatus.Assisting)
+                StandDown(status);
+
+            Status = status;
+            return;
+        }
+
+        Status = status;
 
         if (Svc.Condition[ConditionFlag.Gathering])
             GatheringMode();
         else
             WaitingForGathering();
-
-        // Never finishes by itself: the user stops it
-        return false;
     }
 
-    // Between nodes: close out the last one, watch for Shift, and keep the upkeep running
+    private static AssistStatus CurrentStatus()
+    {
+        if (!C.PassiveAssist)
+            return AssistStatus.Off;
+
+        if (IsBlocked)
+            return AssistStatus.Blocked;
+
+        if (!IsGatherer())
+            return AssistStatus.NotGatherer;
+
+        // Anything the plugin is driving itself wins: routes/teleports (State), queued tasks, pathing, IPC jobs
+        if (Gather_Helper.State != IceState.Idle || P.taskManager.IsBusy || P.navTask.IsBusy || GatherJobs.HasUnsettledJob)
+            return AssistStatus.Busy;
+
+        return AssistStatus.Assisting;
+    }
+
+    // Leaving Assisting: close out the node like it ended. The remembered item/row stay (only the user clears those).
+    private static void StandDown(AssistStatus why)
+    {
+        if (_gatheringInitiated)
+            ResetAfterNode();
+
+        ClearPending();
+        DecisionLog($"Assist paused: {why}");
+    }
+
+    // Between nodes: close out the last one and keep the upkeep running
     private static void WaitingForGathering()
     {
         ResetAfterNode();
-        LatchShift();
+
+        // Upkeep only in zones with nodes for this job (not cities)
+        if (!InGatheringZone())
+            return;
 
         if (!CanUseItems())
             return;
@@ -191,7 +300,74 @@ internal class Task_ManualGather
         if (GatherCommon.UseConsumables(GatherNodeKind.ManualGather, refreshOnly: false))
             return;
 
-        GatherCommon.UseCordial(GatherNodeKind.ManualGather);
+        if (GatherCommon.UseCordial(GatherNodeKind.ManualGather))
+            return;
+
+        TryAutoInteract();
+    }
+
+    // Opens a job-matching node once we're in reach (setting: Auto Interact)
+    private static void TryAutoInteract()
+    {
+        if (!C.AutoInteract || Player.IsJumping)
+            return;
+
+        var node = FindInteractableNode();
+        if (node == null)
+            return;
+
+        if (EzThrottler.Throttle("Assist: auto interact", 1000))
+        {
+            DecisionLog($"Auto interact: node {node.BaseId}");
+            Utils.TargetgameObject(node);
+            Utils.InteractWithObject(node);
+        }
+    }
+
+    /// <summary>
+    /// Closest targetable gathering point within reach whose node id belongs to a route for the current job.
+    /// Skips the node we just gathered until it's gone or we've stepped away from it.
+    /// </summary>
+    private static IGameObject? FindInteractableNode()
+    {
+        if (!JobNodeIds().TryGetValue(Player.Job, out var nodeIds))
+            return null;
+
+        IGameObject? best = null;
+        var bestDistance = float.MaxValue;
+        var lastStillHere = false;
+
+        foreach (var obj in Svc.Objects)
+        {
+            if (obj.ObjectKind != ObjectKind.GatheringPoint || !obj.IsTargetable)
+                continue;
+
+            var distance = Player.DistanceTo(obj);
+
+            if (_lastNodeObjectId != 0 && obj.GameObjectId == _lastNodeObjectId)
+            {
+                // Still standing at it: leave it alone. A bit of slack so we don't flicker at the edge.
+                if (distance <= InteractRange + 1f)
+                {
+                    lastStillHere = true;
+                    continue;
+                }
+            }
+
+            if (distance > InteractRange || !nodeIds.Contains(obj.BaseId))
+                continue;
+
+            if (distance < bestDistance)
+            {
+                best = obj;
+                bestDistance = distance;
+            }
+        }
+
+        if (!lastStillHere)
+            _lastNodeObjectId = 0;
+
+        return best;
     }
 
     private static void GatheringMode()
@@ -201,6 +377,7 @@ internal class Task_ManualGather
         if (!_gatheringInitiated)
         {
             _gatheringInitiated = true;
+            _lastNodeObjectId = Svc.Objects.LocalPlayer?.TargetObject?.GameObjectId ?? 0;
             ResolveHiddenItems();
         }
 
@@ -250,66 +427,6 @@ internal class Task_ManualGather
 
     #endregion
 
-    #region Shift Latch
-
-    // Shift held with a gathering node in reach and no window yet = "flip the collectable pre-buff check for this node".
-    // Latched so letting go of Shift mid-plan, or a revisit window, doesn't change the answer.
-    private static void LatchShift()
-    {
-        // Only look for a node while Shift is held or a latch needs checking, so the object scan isn't every frame
-        if (!Svc.KeyState[VirtualKey.SHIFT])
-        {
-            if (_shiftLatched && !NodeInReach())
-                SetShiftLatch(false, "no gathering node in reach");
-
-            return;
-        }
-
-        if (NodeInReach())
-            SetShiftLatch(true, "Shift held with a node in reach");
-    }
-
-    private static bool NodeInReach()
-    {
-        if (Svc.Objects.LocalPlayer?.TargetObject is { ObjectKind: ObjectKind.GatheringPoint })
-            return true;
-
-        // Shift+click can make the node the FOCUS target instead of the target
-        if (Svc.Targets.FocusTarget is { ObjectKind: ObjectKind.GatheringPoint })
-            return true;
-
-        // Nothing targeted: any node within reach counts. Distance < LatchRange means closer than the limit.
-        return Svc.Objects.Any(x => x.ObjectKind == ObjectKind.GatheringPoint && x.IsTargetable && Player.DistanceTo(x) < LatchRange);
-    }
-
-    // Logs only when the latch actually changes, so the log shows when and why it flipped
-    private static void SetShiftLatch(bool value, string why)
-    {
-        if (_shiftLatched == value)
-            return;
-
-        _shiftLatched = value;
-        IceLogging.Verbose($"Shift latch {(value ? "on" : "off")}: {why}", Tag);
-    }
-
-    // May we pre-buff in a window that has a collectable in it?
-    private static bool CollectableBuffsAllowed()
-    {
-        var allowed = C.BuffWithCollectables;
-
-        // A latched Shift flips whatever the setting says, so it works both ways: bypass when the setting is off, skip when it is on
-        if (_shiftLatched)
-            allowed = !allowed;
-
-        // The one-node flag always allows
-        if (C.BuffCollectablesOnce)
-            allowed = true;
-
-        return allowed;
-    }
-
-    #endregion
-
     #region Addon Listeners
 
     private static bool RegisterAddons()
@@ -334,6 +451,9 @@ internal class Task_ManualGather
 
     private static void OnGatheringEvent(AddonEvent type, AddonArgs args)
     {
+        if (Status != AssistStatus.Assisting)
+            return;
+
         if (args is not AddonReceiveEventArgs a)
             return;
 
@@ -424,7 +544,7 @@ internal class Task_ManualGather
 
         if (LockedItemId == 0)
         {
-            Armed(gather, slots);
+            Armed(slots);
             return;
         }
 
@@ -478,48 +598,10 @@ internal class Task_ManualGather
             LockInItem(remembered.ItemId, "remembered", remembered.Index);
     }
 
-    // No item locked yet: reveal hidden items, pre-buff on the lowest values, and wait for a click
-    private static void Armed(Utilities.ExtraAddons.Gathering gather, List<Slot> slots)
+    // No item locked yet: reveal hidden items and wait for a click. No buffs until an item is locked.
+    private static void Armed(List<Slot> slots)
     {
         if (C.AutoHidden && TryRevealHidden(slots))
-            return;
-
-        if (!C.PreBuff || C.CrystalMode)
-        {
-            DecisionLog("Armed: waiting for a click");
-            return;
-        }
-
-        // Yield buffs are wasted on collectables, so a node with one in it gets no pre-buffs (same idea as Pandora's CollectibleStop).
-        // The setting, the one-node flag or Shift can bypass this.
-        if (!CollectableBuffsAllowed() && slots.Any(x => x.ItemId != 0 && x.Collectable))
-        {
-            DecisionLog("Armed: collectable in window, no pre-buffs (setting, Shift or the one-node flag overrides)");
-            return;
-        }
-
-        // Collectable slots never feed the lowest-value plan: their chance/boon/amount mean nothing for yield buffs
-        var eligible = slots.Where(x => x.ItemId != 0 && x.Enabled && !x.Collectable && !Utils.IsCrystal(x.ItemId)).ToList();
-        if (eligible.Count == 0)
-        {
-            DecisionLog("Armed: nothing to plan on yet");
-            return;
-        }
-
-        // Pick the stand-in once per window. The text nodes are only read here, then the amount per tick for this one slot.
-        if (_testItemId == 0 || eligible.All(x => x.ItemId != _testItemId))
-        {
-            _testItemId = eligible.OrderBy(x => x.Amount()).ThenBy(x => x.Chance()).First().ItemId;
-            _minChance = eligible.Min(x => x.Chance());
-            _minBoon = eligible.Min(x => x.Boon());
-
-            DecisionLog($"Pre-buff plan on lowest values: chance {_minChance}, boon {_minBoon} (stand-in item {_testItemId})");
-        }
-
-        var provisional = eligible.First(x => x.ItemId == _testItemId);
-        StartReplayNode(_testItemId);
-
-        if (GatherCommon.PlanAndCheckBuffs(gather, _kind, _testItemId, _minChance, _minBoon, provisional.Amount(), MaxNeed))
             return;
 
         DecisionLog("Armed: waiting for a click");
@@ -539,11 +621,16 @@ internal class Task_ManualGather
         StartReplayNode(goal.ItemId);
 
         // Buff -> gather. Collectables have their own system.
-        if (!goal.Collectable)
+        // A collectable in the window means no buffs (yield buffs are wasted if you switch to it), unless Buff With Collectables is on.
+        var collectableVisible = slots.Any(x => x.ItemId != 0 && x.Collectable);
+        if (collectableVisible && !C.BuffWithCollectables)
+            DecisionLog("Collectable in window, gathering without buffs (Buff With Collectables is off)");
+
+        if (!goal.Collectable && (C.BuffWithCollectables || !collectableVisible))
         {
             var buffing = Utils.IsCrystal(goal.ItemId)
                 ? GatherCommon.Crystal_BuffCheck(gather.TotalIntegrity == gather.CurrentIntegrity)
-                : GatherCommon.PlanAndCheckBuffs(gather, _kind, goal.ItemId, goal.Chance(), goal.Boon(), goal.Amount(), MaxNeed);
+                : GatherCommon.PlanAndCheckBuffs(gather, _kind, goal.ItemId, goal.Chance(), goal.Boon(), goal.Amount(), MaxNeed, assistMode: true);
 
             if (buffing)
                 return;
@@ -723,7 +810,6 @@ internal class Task_ManualGather
     // Per-window leftovers. A revisit opens a new window on the same node, so this is what it resets.
     private static void ResetWindowState()
     {
-        _testItemId = 0;
         _hiddenUsed = false;
         _hiddenSent = false;
         GatherCommon.ClearPlan();
@@ -746,8 +832,6 @@ internal class Task_ManualGather
         ClearPending();
 
         LockedItemId = 0;
-        C.BuffCollectablesOnce = false;
-        SetShiftLatch(false, "node finished");
 
         // Without this an unknown node (Diadem, say) would inherit the last node's kind and hidden items
         _routeId = 0;
@@ -792,6 +876,41 @@ internal class Task_ManualGather
 
     private static bool IsGatherer() => Player.Job is Job.MIN or Job.BTN;
 
+    /// <summary>True when the current zone has gathering nodes for the job you're on (or it's the Diadem).</summary>
+    private static bool InGatheringZone()
+    {
+        var territory = Player.Territory.RowId;
+        if (DiademTerritories.Contains(territory))
+            return true;
+
+        RefreshJobCaches();
+        return _gatherTerritories.TryGetValue(Player.Job, out var zones) && zones.Contains(territory);
+    }
+
+    private static Dictionary<Job, HashSet<uint>> JobNodeIds()
+    {
+        RefreshJobCaches();
+        return _gatherNodeIds;
+    }
+
+    // Routes load async / custom routes get added later, so rebuild when the count changes
+    private static void RefreshJobCaches()
+    {
+        if (_gatherTerritoriesRouteCount == Gather_Util.Sheet_RouteInfo.Count)
+            return;
+
+        _gatherTerritories = Gather_Util.Sheet_RouteInfo.Values
+            .Where(x => x.TerritoryId != 0)
+            .GroupBy(x => x.Job)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.TerritoryId).ToHashSet());
+
+        _gatherNodeIds = Gather_Util.Sheet_RouteInfo.Values
+            .GroupBy(x => x.Job)
+            .ToDictionary(g => g.Key, g => g.SelectMany(x => x.NodeIds).ToHashSet());
+
+        _gatherTerritoriesRouteCount = Gather_Util.Sheet_RouteInfo.Count;
+    }
+
     private static string DescribeItem(uint itemId)
     {
         if (itemId == 0)
@@ -807,6 +926,14 @@ internal class Task_ManualGather
     /// <summary>Everything worth watching while testing, as label/value pairs for the debug tab.</summary>
     internal static IEnumerable<(string Label, string Value)> DebugRows()
     {
+        yield return ("Passive assist", $"{Status} (setting {(C.PassiveAssist ? "on" : "off")})");
+        yield return ("Paused by (IPC)", IsBlocked ? string.Join(", ", Blockers()) : "nobody");
+        yield return ("Zone has nodes for this job (upkeep allowed)", InGatheringZone().ToString());
+        yield return ("Auto interact", C.AutoInteract.ToString());
+        yield return ("Buff with collectables", C.BuffWithCollectables.ToString());
+        var near = FindInteractableNode();
+        yield return ("Node in reach (job match)", near == null ? "none" : $"{near.BaseId} ({Player.DistanceTo(near):N2}y)");
+        yield return ("Last gathered node object", _lastNodeObjectId == 0 ? "none" : _lastNodeObjectId.ToString("X"));
         yield return ("Gathering condition", Svc.Condition[ConditionFlag.Gathering].ToString());
         yield return ("Executing action", Svc.Condition[ConditionFlag.ExecutingGatheringAction].ToString());
         yield return ("Is gatherer (MIN/BTN)", IsGatherer().ToString());
@@ -820,19 +947,13 @@ internal class Task_ManualGather
         yield return ("Remembered item", DescribeItem(RememberedItemId));
         yield return ("Remembered row", RememberedSlot < 0 ? "none" : $"{RememberedSlot} (row {RememberedSlot + 1})");
         yield return ("Pending click", _pendingItemId == 0 ? "none" : $"{DescribeItem(_pendingItemId)} row {_pendingSlot} ({Environment.TickCount64 - _pendingMs} ms ago)");
-        yield return ("Pre-buff stand-in", DescribeItem(_testItemId));
-        yield return ("Lowest chance / boon", $"{_minChance} / {_minBoon}");
         yield return ("Node kind", _kind.ToString());
         yield return ("Route id", _routeId.ToString());
         yield return ("Hidden items", _hiddenItems.Count == 0 ? "none" : string.Join(", ", _hiddenItems));
         yield return ("Hidden sent / used", $"{_hiddenSent} / {_hiddenUsed}");
         yield return ("Quest blocked", _questBlocked.ToString());
-        yield return ("Collectable buffs: setting / once / shift latched", $"{C.BuffWithCollectables} / {C.BuffCollectablesOnce} / {_shiftLatched}");
-        yield return ("Shift held right now", Svc.KeyState[VirtualKey.SHIFT].ToString());
         yield return ("Target", Svc.Objects.LocalPlayer?.TargetObject is { } target ? $"{target.ObjectKind} {target.BaseId}" : "none");
         yield return ("Focus target", Svc.Targets.FocusTarget is { } focus ? $"{focus.ObjectKind} {focus.BaseId}" : "none");
-        yield return ("Node in latch reach", NodeInReach().ToString());
-        yield return ("Collectable buffs allowed now", CollectableBuffsAllowed().ToString());
         yield return ("Slot signature", _slotSignature.Length == 0 ? "none" : _slotSignature);
         yield return ("Replay node started", _replayStarted.ToString());
         yield return ("Last decision", LastDecision.Length == 0 ? "none" : LastDecision);

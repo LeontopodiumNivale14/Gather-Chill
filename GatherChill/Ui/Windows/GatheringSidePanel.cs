@@ -1,10 +1,11 @@
-using Dalamud.Interface.Utility;
+﻿using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using GatherChill.Enums;
 using GatherChill.Gui;
 using GatherChill.Scheduler;
 using GatherChill.Scheduler.Tasks;
+using GatherChill.Ui.Tabs_MainWindow;
 
 namespace GatherChill.Ui.Windows;
 
@@ -33,6 +34,9 @@ internal unsafe class GatheringSidePanel : Window
     // Our own size from last frame, needed to dock on the left side
     private Vector2 _lastSize;
 
+    // Ice theme pushed in PreDraw (so WindowBg applies) and popped in PostDraw
+    private IDisposable? _theme;
+
     public GatheringSidePanel() : base("Gather & Chill: Gathering Panel###GatherChillGatheringPanel",
         ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar
         | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNavFocus)
@@ -49,7 +53,8 @@ internal unsafe class GatheringSidePanel : Window
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(PanelWidth, 0f),
-            MaximumSize = new Vector2(PanelWidth, 800f),
+            // Wider than PanelWidth only when the settings grid needs it (bigger font scale), so labels never clip
+            MaximumSize = new Vector2(PanelWidth * 1.6f, 800f),
         };
 
         P.windowSystem.AddWindow(this);
@@ -107,19 +112,42 @@ internal unsafe class GatheringSidePanel : Window
         }
 
         Position = GetDockedPosition();
+
+        _theme = Theme_Colors.PushIceTheme();
+    }
+
+    public override void PostDraw()
+    {
+        _theme?.Dispose();
+        _theme = null;
     }
 
     public override void Draw()
     {
+        // Compact layout: header (status + start/stop + window buttons), item, settings as a checkbox grid, buff icons.
         DrawHeader();
-        ImGui.Separator();
 
-        DrawAssistControls();
-        DrawGeneralGroup();
-        DrawBuffGroup();
+        // Assist not helping right now (off, paused, a route is running): skip its settings, keep the panel small.
+        // When it's simply off, keep the switch so it can be turned back on from here.
+        if (C.GatherPanel_HideInactive && Task_ManualGather.Status != Task_ManualGather.AssistStatus.Assisting)
+        {
+            if (!C.PassiveAssist)
+            {
+                DrawSeparator();
+                Check("Passive Assist", C.PassiveAssist, v => C.PassiveAssist = v, PassiveTooltip);
+            }
+        }
+        else
+        {
+            DrawItemRow();
+            DrawSeparator();
+            DrawSettingsGrid();
+            DrawSeparator();
+            DrawBuffSection();
+        }
 
         if (_anchorName == "GatheringMasterpiece")
-            DrawCollectableGroup();
+            DrawCollectableTarget();
 
         _lastSize = ImGui.GetWindowSize();
     }
@@ -154,15 +182,42 @@ internal unsafe class GatheringSidePanel : Window
 
     private static void DrawHeader()
     {
-        ImGui_Ice.StatusDot();
+        var running = Gather_Helper.State != IceState.Idle;
+        var (statusText, statusTooltip) = Task_ManualGather.StatusLabel();
+
+        // Green = assisting, yellow = paused (the plugin is running something else), grey = off / not on a gatherer
+        var dotColor = Task_ManualGather.Status switch
+        {
+            Task_ManualGather.AssistStatus.Assisting => new Vector4(0.35f, 0.85f, 0.45f, 1f),
+            Task_ManualGather.AssistStatus.Busy or Task_ManualGather.AssistStatus.Blocked => new Vector4(0.95f, 0.80f, 0.30f, 1f),
+            _ => ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled],
+        };
+        ImGui_Ice.StatusDot(color: dotColor);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(statusTooltip);
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        ImGui.Text("Gather & Chill");
+        ImGui.TextUnformatted("Gather & Chill");
+        ImGui.SameLine();
+        ImGui.TextDisabled(statusText);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(statusTooltip);
 
-        // Right-aligned: [side] [lock] [main window]
+        // Right-aligned: [stop, only while a route/run is going] [side] [lock] [main window]
+        // Never closer than a gap after the status text: if there isn't room the window grows (AlwaysAutoResize) instead of overlapping.
         var size = ImGui.GetFrameHeight();
-        var buttonsWidth = size * 3 + ImGui.GetStyle().ItemSpacing.X * 2;
-        ImGui.SameLine(ImGui.GetContentRegionMax().X - buttonsWidth);
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var buttonCount = running ? 4 : 3;
+        var buttonsWidth = size * buttonCount + spacing * (buttonCount - 1);
+        var textEnd = ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X + spacing * 2;
+        ImGui.SameLine(MathF.Max(textEnd, ImGui.GetContentRegionMax().X - buttonsWidth));
+
+        if (running)
+        {
+            if (HeaderButton(FontAwesomeIcon.Stop, "stop", "Stop the current run"))
+                SchedulerMain.DisablePlugin();
+            ImGui.SameLine();
+        }
 
         var sideIcon = C.GatherPanel_LeftSide ? FontAwesomeIcon.ArrowRight : FontAwesomeIcon.ArrowLeft;
         if (HeaderButton(sideIcon, "side", C.GatherPanel_LeftSide ? "Dock on the right" : "Dock on the left"))
@@ -203,71 +258,101 @@ internal unsafe class GatheringSidePanel : Window
 
     #region Sections
 
-    private static void DrawAssistControls()
+    // Item assist mode is locked to / remembers. Nothing at all when there's no item, to keep the panel short.
+    private static void DrawItemRow()
     {
-        var state = Gather_Helper.State;
-
-        if (state == IceState.Idle)
-        {
-            if (ImGuiEx.IconButtonWithText(FontAwesomeIcon.Play, "Start Assist Mode"))
-                Gather_Helper.State = IceState.ManualGather;
-        }
-        else
-        {
-            if (ImGuiEx.IconButtonWithText(FontAwesomeIcon.Square, "Stop"))
-                SchedulerMain.DisablePlugin();
-            ImGui.SameLine();
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextDisabled(state == IceState.ManualGather ? "Assisting" : "Running");
-        }
-
-        // Item the assist mode is locked to / remembers
         var (itemId, isRemembered) = Task_ManualGather.DisplayedItem();
-        if (itemId != 0 && Sheet_ItemInfo.TryGetValue(itemId, out var item))
+        if (itemId == 0 || !Sheet_ItemInfo.TryGetValue(itemId, out var item))
+            return;
+
+        ImGui_Ice.ImageButton(item.IconId, $"panel_item_{itemId}");
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(isRemembered ? "Remembered item" : "Locked item");
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(item.Name);
+
+        if (isRemembered)
         {
-            ImGui_Ice.ImageButton(item.IconId, $"panel_item_{itemId}");
-            ImGui.SameLine();
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextDisabled(isRemembered ? "Remembered:" : "Locked:");
-            ImGui.SameLine();
-            ImGui.Text(item.Name);
-            if (isRemembered)
-            {
-                ImGui.SameLine();
-                if (ImGuiEx.IconButton(FontAwesomeIcon.Times, "##panel_clear_item"))
-                    Task_ManualGather.ClearRememberedItem();
-                if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip("Clear the remembered item");
-            }
+            // Pin the clear button to the right edge
+            ImGui.SameLine(ImGui.GetContentRegionMax().X - ImGui.GetFrameHeight());
+            if (ImGuiEx.IconButton(FontAwesomeIcon.Times, "##panel_clear_item"))
+                Task_ManualGather.ClearRememberedItem();
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Clear the remembered item");
+        }
+    }
+
+    // A thin themed rule instead of the full-strength ImGui separator
+    private static void DrawSeparator()
+    {
+        ImGui.Spacing();
+        var color = C.UseIceTheme ? new Vector4(0.3f, 0.5f, 0.7f, 0.6f) : ImGui.GetStyle().Colors[(int)ImGuiCol.Separator];
+        using (ImRaii.PushColor(ImGuiCol.Separator, color))
+            ImGui.Separator();
+        ImGui.Spacing();
+    }
+
+    /// <summary>The assist mode on/off settings as checkboxes, two per row so the panel stays short.</summary>
+    private static void DrawSettingsGrid()
+    {
+        using var table = ImRaii.Table("##panel_settings", 2, ImGuiTableFlags.SizingFixedFit);
+        if (!table.Success)
+            return;
+
+        ImGui.TableNextColumn();
+        Check("Passive Assist", C.PassiveAssist, v => C.PassiveAssist = v, PassiveTooltip);
+        ImGui.TableNextColumn();
+        Check("Remember Item", C.RememberItem, v => C.RememberItem = v, "Remember the last item you gathered.");
+
+        ImGui.TableNextColumn();
+        Check("Crystal Mode", C.CrystalMode, v => C.CrystalMode = v, "Gather crystals instead of regular items.");
+        ImGui.TableNextColumn();
+        Check("Auto Interact", C.AutoInteract, v => C.AutoInteract = v,
+            "Open a node for your current job as soon as you're in reach of it.");
+
+        ImGui.TableNextColumn();
+        Check("Buff Collectables", C.BuffWithCollectables, v => C.BuffWithCollectables = v,
+            "Off: no buffs on a node whose window shows a collectable.\nOn: buff the item you pick even when a collectable is in the window.");
+    }
+
+    private const string PassiveTooltip =
+        "On: assist runs by itself whenever you're on Miner/Botanist and Gather & Chill isn't busy with something else.\nOff: it never touches your gathering.";
+
+    // Config props can't be passed by ref, so copy to a local and write back on change
+    private static void Check(string label, bool current, Action<bool> set, string tooltip)
+    {
+        var value = current;
+        if (ImGui.Checkbox($"{label}##panel", ref value))
+        {
+            set(value);
+            C.Save();
         }
 
-        ImGui.Spacing();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(tooltip);
     }
 
-    private static void DrawGeneralGroup()
+    /// <summary>Custom Buffs switch with Auto Hidden right beside it, then the Custom buff icons (one column per kind) while Custom is on.</summary>
+    private static void DrawBuffSection()
     {
-        Theme_Colors.HeaderText("General");
-        var row = new ChipRow();
-        row.Chip("Remember Item", C.RememberItem, v => C.RememberItem = v, "Remember the last item you gathered.");
-        row.Chip("Auto Hidden", C.AutoHidden, v => C.AutoHidden = v, "Automatically handle hidden nodes.");
-        row.Chip("Crystal Mode", C.CrystalMode, v => C.CrystalMode = v, "Gather crystals instead of regular items.");
-        ImGui.Spacing();
+        Check("Custom Buffs", C.AssistBuffMode == AssistBuffMode.Custom,
+            v => C.AssistBuffMode = v ? AssistBuffMode.Custom : AssistBuffMode.Auto,
+            "On: cast exactly the buffs lit below (Buffs tab > Custom for max casts / min integrity).\nOff: full auto, the planner and your buff rules decide.");
+
+        // Auto Hidden sits right after the label, on the same line
+        ImGui.SameLine();
+        GatherBuffs_Tab.DrawHiddenToggle();
+
+        GatherBuffs_Tab.DrawCustomBuffIcons();
     }
 
-    private static void DrawBuffGroup()
+    private static void DrawCollectableTarget()
     {
-        Theme_Colors.HeaderText("Buffs");
-        var row = new ChipRow();
-        row.Chip("Pre-Buff", C.PreBuff, v => C.PreBuff = v, "Apply buffs before starting to gather.");
-        row.Chip("Buff Collectables", C.BuffWithCollectables, v => C.BuffWithCollectables = v, "Also apply buffs while gathering collectables.");
-        using (ImRaii.Disabled(!C.BuffWithCollectables))
-            row.Chip("Only Once", C.BuffCollectablesOnce, v => C.BuffCollectablesOnce = v, "Only buff once for collectables instead of every time.");
         ImGui.Spacing();
-    }
-
-    private static void DrawCollectableGroup()
-    {
-        Theme_Colors.HeaderText("Collectables");
+        ImGui.AlignTextToFramePadding();
+        ImGui_Ice.IconWithTooltip(FontAwesomeIcon.Bullseye, "Collectability breakpoint to aim for", sameLine: false);
+        ImGui.SameLine();
 
         var names = Enum.GetNames<CollectableTarget>();
         var current = (int)C.Collectable_Target;
@@ -282,35 +367,4 @@ internal unsafe class GatheringSidePanel : Window
     }
 
     #endregion
-
-    /// <summary>
-    /// Toggle chips that wrap to the next line when the panel runs out of width
-    /// (the main window's version puts them all on one line, which doesn't fit here).
-    /// </summary>
-    private struct ChipRow
-    {
-        private bool _any;
-
-        public void Chip(string label, bool current, Action<bool> set, string tooltip)
-        {
-            if (_any)
-            {
-                // Same width math as ImGui_Ice.ToggleChip (text + 12px padding each side)
-                var chipWidth = ImGui.CalcTextSize(label).X + 24f * ImGuiHelpers.GlobalScale;
-                var spacing = ImGui.GetStyle().ItemSpacing.X;
-                var lineEnd = ImGui.GetItemRectMax().X + spacing + chipWidth;
-                var windowRight = ImGui.GetWindowPos().X + ImGui.GetContentRegionMax().X;
-                if (lineEnd <= windowRight)
-                    ImGui.SameLine();
-            }
-            _any = true;
-
-            var value = current;
-            if (!ImGui_Ice.ToggleChip(label, ref value, tooltip))
-                return;
-
-            set(value);
-            C.Save();
-        }
-    }
 }

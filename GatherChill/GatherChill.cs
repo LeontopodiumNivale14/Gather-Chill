@@ -7,6 +7,7 @@ using GatherChill.GrandCompany;
 using GatherChill.IPC;
 using GatherChill.Scheduler;
 using GatherChill.Scheduler.Handlers;
+using GatherChill.Scheduler.Tasks;
 using GatherChill.Ui.Windows;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Replay;
@@ -177,6 +178,9 @@ public sealed class GatherChill : IDalamudPlugin
         // After the sheets load, so CanGather / AddToGatherList know every gatherable
         ipcProvider = new();
 
+        // Passive assist mode: the gathering-window listeners live for the whole session (they ignore clicks while not assisting)
+        Task_ManualGather.Register();
+
         IsReady = true;
     }
 
@@ -191,6 +195,7 @@ public sealed class GatherChill : IDalamudPlugin
         if (Player.Available)
         {
             SchedulerMain.Tick();
+            Task_ManualGather.PassiveTick();
             NodeRecorder.Tick();
         }
         Pandora_Handler.Tick();
@@ -220,6 +225,7 @@ public sealed class GatherChill : IDalamudPlugin
             Safe(() => Svc.PluginInterface.UiBuilder.OpenMainUi -= OpenMainUi);
             Safe(() => Svc.PluginInterface.UiBuilder.OpenConfigUi -= OpenConfigUi);
         }
+        Safe(Task_ManualGather.Unregister);
         Safe(() => ReplayRecorder.EndSession("Plugin unloaded", sync: true));
         // Don't lose positions the node recorder picked up since the last auto-save
         Safe(() =>

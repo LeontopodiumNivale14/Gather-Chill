@@ -190,6 +190,53 @@ namespace GatherChill.Gui
             return clicked;
         }
 
+        /// <summary>
+        /// Square FontAwesome on/off button with the same look as ImageButton(isOn): accent border + bright icon when on,
+        /// dimmed when off. Returns true on the frame it's clicked (never while disabled).
+        /// </summary>
+        public static bool IconToggle(FontAwesomeIcon icon, string id, bool isOn, string? tooltip = null, bool disabled = false, float sidePadding = 4f)
+        {
+            var frameHeight = ImGui.GetFrameHeight();
+            var size = new Vector2(frameHeight + sidePadding, frameHeight);
+
+            var pos = ImGui.GetCursorScreenPos();
+            var clicked = ImGui.InvisibleButton($"##{id}", size) && !disabled;
+            var hovered = ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled);
+            var active = ImGui.IsItemActive() && !disabled;
+
+            if (hovered && tooltip is not null)
+                ImGui.SetTooltip(tooltip);
+
+            var useIce = C.UseIceTheme;
+            var accent = useIce ? Theme_Colors.OnAccentSubtle : ImGuiColors.ParsedGold;
+            var drawList = ImGui.GetWindowDrawList();
+            var rounding = ImGui.GetStyle().FrameRounding;
+
+            var bg = !isOn || disabled
+                ? ImGui.GetColorU32(ImGuiCol.Button, hovered && !disabled ? 0.7f : 0.35f)
+                : active ? ImGui.GetColorU32(ImGuiCol.ButtonActive)
+                : hovered ? ImGui.GetColorU32(ImGuiCol.ButtonHovered)
+                : ImGui.GetColorU32(ImGuiCol.Button);
+            drawList.AddRectFilled(pos, pos + size, bg, rounding);
+
+            var border = isOn && !disabled ? ImGui.GetColorU32(accent) : ImGui.GetColorU32(ImGuiCol.Border);
+            drawList.AddRect(pos, pos + size, border, rounding, ImDrawFlags.None, isOn && !disabled ? 1.5f : 1f);
+
+            var textColor = ImGui.GetStyle().Colors[(int)ImGuiCol.Text];
+            var iconColor = disabled ? WithAlpha(textColor, 0.25f)
+                : isOn ? (useIce ? Theme_Colors.FrostWhite : textColor)
+                : WithAlpha(textColor, hovered ? 0.8f : 0.45f);
+
+            using (ImRaii.PushFont(UiBuilder.IconFont))
+            {
+                var iconStr = icon.ToIconString();
+                var iconSize = ImGui.CalcTextSize(iconStr);
+                drawList.AddText(pos + (size - iconSize) * 0.5f, ImGui.GetColorU32(iconColor), iconStr);
+            }
+
+            return clicked;
+        }
+
         // Borrowed from cosmic plugin... 
         public static void Draw_XPBar(float current, float needed, string? label = null, Vector2? size = null, bool showPercent = true)
         {

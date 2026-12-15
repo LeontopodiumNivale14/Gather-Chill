@@ -3,6 +3,7 @@ using GatherChill.Enums;
 using GatherChill.Gui;
 using GatherChill.Scheduler;
 using GatherChill.Scheduler.Tasks;
+using GatherChill.Ui.Tabs_MainWindow;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -23,15 +24,12 @@ internal partial class GatheringMode_Ui
             if (!child_Buttons.Success)
                 return;
 
-            if (ImGuiEx.IconButtonWithText(FontAwesomeIcon.Play, "Start Assist Mode", Gather_Helper.State == IceState.Idle))
-            {
-                Gather_Helper.State = IceState.ManualGather;
-            }
+            // Passive now: no start button, just the on/off setting and what it's doing right now
+            ConfigChip("Passive Assist", C.PassiveAssist, v => C.PassiveAssist = v,
+                "On: assist runs by itself whenever you're on Miner/Botanist and Gather & Chill isn't busy with something else.\nOff: it never touches your gathering.");
             ImGui.SameLine();
-            if (ImGuiEx.IconButtonWithText(FontAwesomeIcon.Square, "Stop", Gather_Helper.State != IceState.Idle))
-            {
-                SchedulerMain.DisablePlugin();
-            }
+            DrawAssistStatus();
+
             _autoBuffWindow = ImGui.GetCursorPosY() + ImGui.GetStyle().WindowPadding.Y;
         }
 
@@ -47,6 +45,26 @@ internal partial class GatheringMode_Ui
             ImGui_Ice.SettingsGroup("General", groupWidth, ref _generalGroupHeight, DrawGeneralChips);
             ImGui_Ice.SettingsGroup("Buffs", groupWidth, ref _buffGroupHeight, DrawBuffChips);
         }
+    }
+
+    private static void DrawAssistStatus()
+    {
+        var (text, tooltip) = Task_ManualGather.StatusLabel();
+        var color = Task_ManualGather.Status switch
+        {
+            Task_ManualGather.AssistStatus.Assisting => new Vector4(0.35f, 0.85f, 0.45f, 1f),
+            Task_ManualGather.AssistStatus.Busy or Task_ManualGather.AssistStatus.Blocked => new Vector4(0.95f, 0.80f, 0.30f, 1f),
+            _ => ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled],
+        };
+
+        ImGui_Ice.StatusDot(color: color);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(tooltip);
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(text);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(tooltip);
     }
 
     private static void DrawItemInfo()
@@ -82,28 +100,25 @@ internal partial class GatheringMode_Ui
         ConfigChip("Remember Item", C.RememberItem, v => C.RememberItem = v,
             "Remember the last item you gathered.");
         ImGui.SameLine();
-        ConfigChip("Auto Hidden", C.AutoHidden, v => C.AutoHidden = v,
-            "Automatically handle hidden nodes.");
-        ImGui.SameLine();
         ConfigChip("Crystal Mode", C.CrystalMode, v => C.CrystalMode = v,
             "Gather crystals instead of regular items.");
+        ImGui.SameLine();
+        ConfigChip("Auto Interact", C.AutoInteract, v => C.AutoInteract = v,
+            "Open a node for your current job as soon as you're in reach of it.");
     }
 
     private static void DrawBuffChips()
     {
-        ConfigChip("Pre-Buff", C.PreBuff, v => C.PreBuff = v,
-            "Apply buffs before starting to gather.");
+        ConfigChip("Custom Buffs", C.AssistBuffMode == AssistBuffMode.Custom,
+            v => C.AssistBuffMode = v ? AssistBuffMode.Custom : AssistBuffMode.Auto,
+            "On: assist mode casts exactly the buffs checked in the Custom profile (Buffs tab > Custom). Off: full auto, the planner and your buff rules decide.");
         ImGui.SameLine();
         ConfigChip("Buff With Collectables", C.BuffWithCollectables, v => C.BuffWithCollectables = v,
-            "Also apply buffs while gathering collectables.");
-        ImGui.SameLine();
+            "Off: no buffs on a node whose window shows a collectable.\nOn: buff the item you pick even when a collectable is in the window.");
 
-        // Only meaningful when the parent option is on
-        using (ImRaii.Disabled(!C.BuffWithCollectables))
-        {
-            ConfigChip("Only Once", C.BuffCollectablesOnce, v => C.BuffCollectablesOnce = v,
-                "Only buff once for collectables instead of every time.");
-        }
+
+        // Icon toggles: Auto Hidden always, plus the Custom list's buffs while Custom Buffs is on
+        GatherBuffs_Tab.DrawBuffIconRow();
     }
 
     // Config props can't be passed by ref, so copy to a local and write back on change

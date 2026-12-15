@@ -1,4 +1,6 @@
-﻿namespace GatherChill.Gui;
+﻿using Dalamud.Interface.Utility.Raii;
+
+namespace GatherChill.Gui;
 
 internal static class Theme_Colors
 {
@@ -59,6 +61,44 @@ internal static class Theme_Colors
     public static readonly Vector4 ChildBg = WithAlpha(DarkSlate, 0.7f);
     public static readonly Vector4 PopupBg = WithAlpha(DarkSlate, 1.0f);
     public static readonly Vector4 PopupBorder = WithAlpha(DarkIceBlue, 0.9f);
+
+    /// <summary>
+    /// Pushes the Ice theme (colours + rounded frames) for everything drawn until the scope is disposed.
+    /// Returns null when the theme is off, so callers can always write `using var theme = Theme_Colors.PushIceTheme();`.
+    /// For a whole window (WindowBg/Border included) push it in PreDraw and dispose it in PostDraw.
+    /// </summary>
+    public static IDisposable? PushIceTheme()
+    {
+        if (!C.UseIceTheme)
+            return null;
+
+        var colors = ImRaii.PushColor(ImGuiCol.ChildBg, ChildBg)
+            .Push(ImGuiCol.WindowBg, DarkSlate)
+            .Push(ImGuiCol.Header, HeaderBg)
+            .Push(ImGuiCol.HeaderHovered, HeaderHovered)
+            .Push(ImGuiCol.HeaderActive, HeaderActive)
+            .Push(ImGuiCol.Button, ButtonBg)
+            .Push(ImGuiCol.ButtonHovered, ButtonHovered)
+            .Push(ImGuiCol.ButtonActive, ButtonActive)
+            .Push(ImGuiCol.FrameBg, FrameBg)
+            .Push(ImGuiCol.FrameBgHovered, FrameBgHovered)
+            .Push(ImGuiCol.FrameBgActive, FrameBgActive)
+            .Push(ImGuiCol.CheckMark, IceBlue)
+            .Push(ImGuiCol.Text, FrostWhite)
+            .Push(ImGuiCol.PopupBg, PopupBg);
+
+        var style = ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, 4.0f);
+        return new ThemeScope(colors, style);
+    }
+
+    private sealed class ThemeScope(IDisposable colors, IDisposable style) : IDisposable
+    {
+        public void Dispose()
+        {
+            style.Dispose();
+            colors.Dispose();
+        }
+    }
 
     public static void CustomHeader(string text, float width, float height = 30f)
     {

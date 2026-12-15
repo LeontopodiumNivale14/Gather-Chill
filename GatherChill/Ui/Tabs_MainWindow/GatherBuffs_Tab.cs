@@ -1,6 +1,7 @@
 ﻿using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using ECommons.ExcelServices;
+using ECommons.GameHelpers;
 using GatherChill.Enums;
 using GatherChill.Gui;
 using GatherChill.Ui.Windows;
@@ -37,7 +38,8 @@ namespace GatherChill.Ui.Tabs_MainWindow
 
         private static readonly GatherNodeKind[] NodeKinds = Enum.GetValues<GatherNodeKind>();
 
-        // -1 = the default (fallback) profile, otherwise an index into C.User_BuffRules
+        // -1 = the default (fallback) profile, -2 = assist mode's Custom profile, otherwise an index into C.User_BuffRules
+        private const int CustomProfileIndex = -2;
         private static int _selectedRule = -1;
 
         private static int _draggedRule = -1;
@@ -104,7 +106,7 @@ namespace GatherChill.Ui.Tabs_MainWindow
 
             ImGui.SameLine();
             if (ImGui.Button("Open calculator"))
-                CalculatorWindow.OpenFor(_selectedRule);
+                CalculatorWindow.OpenFor(Math.Max(_selectedRule, -1)); // the calculator is planner-only, so Custom opens it on Default
         }
 
         #endregion
@@ -116,8 +118,8 @@ namespace GatherChill.Ui.Tabs_MainWindow
             var style = ImGui.GetStyle();
             var padding = style.WindowPadding.Y * 2;
 
-            // Footer is two rows of buttons
-            var topHeight = ImGui.GetFrameHeight() + padding;
+            // Top holds two pinned entries (Default + Custom), footer is two rows of buttons
+            var topHeight = ImGui.GetFrameHeight() * 2 + style.ItemSpacing.Y + padding;
             var bottomHeight = ImGui.GetFrameHeight() * 2 + style.ItemSpacing.Y + padding;
             var middleHeight = Math.Max(height - topHeight - bottomHeight - style.ItemSpacing.Y * 2, 50 * ImGuiHelpers.GlobalScale);
 
@@ -134,8 +136,17 @@ namespace GatherChill.Ui.Tabs_MainWindow
             // Default is pinned: it never scrolls away and can't be moved, renamed or deleted
             using (var top = ImRaii.Child("##RuleDefault", new Vector2(width, topHeight), true))
             {
-                if (top.Success && ImGui.Selectable("Default (fallback)", _selectedRule == -1))
-                    Select(-1);
+                if (top.Success)
+                {
+                    if (ImGui.Selectable("Default (fallback)", _selectedRule == -1))
+                        Select(-1);
+
+                    var customLabel = C.AssistBuffMode == AssistBuffMode.Custom ? "Custom (assist, active)" : "Custom (assist)";
+                    if (ImGui.Selectable(customLabel, _selectedRule == CustomProfileIndex))
+                        Select(CustomProfileIndex);
+                    if (ImGui.IsItemHovered())
+                        ImGui.SetTooltip("Assist mode's Custom buff list. Only used when assist mode's buff mode is set to Custom.");
+                }
             }
 
             using (var middle = ImRaii.Child("##RuleScroll", new Vector2(width, middleHeight), true))
@@ -553,7 +564,8 @@ namespace GatherChill.Ui.Tabs_MainWindow
             rules.Insert(after ? targetIndex + 1 : targetIndex, moving);
             moving.FolderId = targetRule.FolderId;
 
-            _selectedRule = selected is null ? -1 : rules.IndexOf(selected);
+            // No rule was selected: keep Default/Custom as it was
+            _selectedRule = selected is null ? _selectedRule : rules.IndexOf(selected);
             Changed();
         }
 
@@ -667,6 +679,12 @@ namespace GatherChill.Ui.Tabs_MainWindow
             if (_selectedRule >= rules.Count)
                 Select(-1);
 
+            if (_selectedRule == CustomProfileIndex)
+            {
+                DrawCustomEditor();
+                return;
+            }
+
             if (_selectedRule == -1)
             {
                 ImGui.TextUnformatted("Default profile: used whenever no rule matches.");
@@ -691,6 +709,38 @@ namespace GatherChill.Ui.Tabs_MainWindow
             ImGui.Separator();
             DrawResetButton(rule.Profile);
             DrawProfile(rule.Profile);
+        }
+
+        private static void DrawCustomEditor()
+        {
+            ImGui.TextUnformatted("Custom profile: assist mode casts every checked buff on every node.");
+            ImGui.TextDisabled("No rules and no planner. A buff is still skipped when you're short on GP, its status is already up,\nyour level is too low, or the node is below its Min integrity.");
+
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted("Assist mode buffs:");
+            ImGui.SameLine();
+            var mode = (int)C.AssistBuffMode;
+            if (ImGui.RadioButton("Auto (rules)", ref mode, (int)AssistBuffMode.Auto))
+            {
+                C.AssistBuffMode = AssistBuffMode.Auto;
+                Changed();
+            }
+            ImGui.SameLine();
+            if (ImGui.RadioButton("Custom (this list)", ref mode, (int)AssistBuffMode.Custom))
+            {
+                C.AssistBuffMode = AssistBuffMode.Custom;
+                Changed();
+            }
+
+            ImGui.Separator();
+
+            if (ImGui.Button("Uncheck all"))
+            {
+                C.User_CustomProfile.Buffs = Gather_Util.ProfileClass.CreateCustomDefault().Buffs;
+                Changed();
+            }
+
+            DrawProfile(C.User_CustomProfile, custom: true);
         }
 
         private static void DrawConditions(Gather_Util.BuffRule rule)
@@ -773,7 +823,8 @@ namespace GatherChill.Ui.Tabs_MainWindow
             Changed();
         }
 
-        private static void DrawProfile(Gather_Util.ProfileClass profile)
+        /// <param name="custom">Assist mode's Custom list: checked = always cast, shared-status tiers are pick-one, no Bountiful amount.</param>
+        private static void DrawProfile(Gather_Util.ProfileClass profile, bool custom = false)
         {
             using var table = ImRaii.Table("Table: Buff Profile", 3, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg);
             if (!table.Success)
@@ -801,8 +852,18 @@ namespace GatherChill.Ui.Tabs_MainWindow
                 var enabled = settings.Enabled;
                 if (ImGui.Checkbox("##state", ref enabled))
                 {
-                    settings.Enabled = enabled;
+                    if (custom)
+                        SetCustomBuff(profile, buff, enabled);
+                    else
+                        settings.Enabled = enabled;
+
                     Changed();
+                }
+                if (custom && ImGui.IsItemHovered())
+                {
+                    ImGui.SetTooltip(Gather_Util.PickOneBuffGroups.Any(g => g.Contains(buff))
+                        ? "Cast on every node. Shares a status with the other tiers, so only one can be picked."
+                        : "Cast on every node.");
                 }
 
                 ImGui.TableNextColumn();
@@ -829,7 +890,8 @@ namespace GatherChill.Ui.Tabs_MainWindow
                     }
                 }
 
-                if (buff == GatherBuffId.BYII)
+                // The Bountiful amount only feeds the planner's math, so the Custom list has no use for it
+                if (buff == GatherBuffId.BYII && !custom)
                 {
                     var amount = profile.BYII_Amount;
                     ImGui.SetNextItemWidth(100 * scale);
@@ -845,7 +907,7 @@ namespace GatherChill.Ui.Tabs_MainWindow
                 {
                     var maxUse = (int)settings.MaxUse;
                     ImGui.SetNextItemWidth(100 * scale);
-                    if (ImGui.InputInt("Max casts (0 = no cap)", ref maxUse, 1))
+                    if (ImGui.InputInt(custom ? "Max casts (0 = while GP lasts)" : "Max casts (0 = no cap)", ref maxUse, 1))
                     {
                         settings.MaxUse = (uint)Math.Max(maxUse, 0);
                         Changed();
@@ -854,6 +916,144 @@ namespace GatherChill.Ui.Tabs_MainWindow
 
                 ImGui.PopID();
             }
+        }
+
+        /// <summary>Turns a buff on/off in the Custom list. Shared status: turning one tier on turns the others off, or only the first would ever be cast.</summary>
+        private static void SetCustomBuff(Gather_Util.ProfileClass profile, GatherBuffId buff, bool enabled)
+        {
+            if (!profile.Buffs.TryGetValue(buff, out var settings))
+            {
+                settings = new Gather_Util.BuffSettings();
+                profile.Buffs[buff] = settings;
+            }
+
+            settings.Enabled = enabled;
+            if (!enabled)
+                return;
+
+            var group = Gather_Util.PickOneBuffGroups.FirstOrDefault(g => g.Contains(buff));
+            if (group == null)
+                return;
+
+            foreach (var other in group.Where(b => b != buff))
+            {
+                if (profile.Buffs.TryGetValue(other, out var otherSettings))
+                    otherSettings.Enabled = false;
+            }
+        }
+
+        // Custom buff icon rows: one per kind of buff (label, hover text, buffs)
+        private static readonly (string Label, string Tooltip, GatherBuffId[] Buffs)[] BuffIconRows =
+        {
+            ("Chance", "Field Mastery: more gather chance (only one tier can be up)", new[] { GatherBuffId.FieldMasteryIII, GatherBuffId.FieldMasteryII, GatherBuffId.FieldMasteryI }),
+            ("Yield", "Yield: more items per swing (only one tier can be up)", new[] { GatherBuffId.YieldII, GatherBuffId.YieldI }),
+            ("Boon", "Gift I/II: more boon chance. Tidings: bigger boon", new[] { GatherBuffId.BoonIncrease_2, GatherBuffId.BoonIncrease_1, GatherBuffId.Tidings }),
+            ("Bounty", "Bountiful: extra items on the next swing", new[] { GatherBuffId.BYII }),
+            ("Integrity", "Ageless Words / Wise: more swings on the node", new[] { GatherBuffId.BonusIntegrity, GatherBuffId.BonusIntegrity_Chance }),
+        };
+
+        // Icons follow the job you're on; anything else (e.g. not on a gatherer) uses the job picked in the Buffs tab
+        private static Job IconJob => GatherJobs.Contains(Player.Job) ? Player.Job : _selectedJob;
+
+        private static string BuffHeader(GatherBuffId buff, Job job)
+        {
+            var info = Gather_Util.GathActionDict[buff];
+            return $"{info.ClassAction[job].Name} ({info.RequiredGp} GP, lv {info.RequiredLv})";
+        }
+
+        /// <summary>Main window: Auto Hidden, then (Custom Buffs on) the Custom buff icons below it.</summary>
+        internal static void DrawBuffIconRow()
+        {
+            DrawHiddenToggle();
+            DrawCustomBuffIcons();
+        }
+
+        /// <summary>Auto Hidden as an icon toggle (the hidden-item action). Not part of the Custom list, so it shows in both modes.</summary>
+        internal static void DrawHiddenToggle()
+        {
+            var job = IconJob;
+            if (!Gather_Util.GathActionDict.TryGetValue(GatherBuffId.HiddenFinder, out var info) || !info.ClassAction.TryGetValue(job, out var classInfo))
+                return;
+
+            if (ImGui_Ice.ImageButton(classInfo.IconId, "buffrow_hidden", C.AutoHidden))
+            {
+                C.AutoHidden = !C.AutoHidden;
+                C.Save();
+            }
+
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetTooltip($"Auto Hidden: {BuffHeader(GatherBuffId.HiddenFinder, job)}\n"
+                    + (C.AutoHidden ? "On: reveals hidden items on nodes automatically" : "Off"));
+            }
+        }
+
+        /// <summary>
+        /// The Custom list as icon toggles, only while Custom Buffs is on. Lit = cast on every node.
+        /// One row per kind: a dim label on the left (hover = what it does), the icons to its right by unlock level.
+        /// </summary>
+        internal static void DrawCustomBuffIcons()
+        {
+            if (C.AssistBuffMode != AssistBuffMode.Custom)
+                return;
+
+            var job = IconJob;
+            var profile = C.User_CustomProfile;
+            var tight = 2f * ImGuiHelpers.GlobalScale;
+
+            using var cellPad = ImRaii.PushStyle(ImGuiStyleVar.CellPadding, new Vector2(4f, 1f) * ImGuiHelpers.GlobalScale);
+            using var table = ImRaii.Table("##custom_buff_rows", 2, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX);
+            if (!table.Success)
+                return;
+
+            foreach (var (label, tooltip, buffs) in BuffIconRows)
+            {
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextDisabled(label);
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip(tooltip);
+
+                ImGui.TableNextColumn();
+                var first = true;
+                // Rows read left to right by unlock level (FM I > II > III, Gift I > II > Tidings, Ageless > Wise)
+                var ordered = buffs.OrderBy(b => Gather_Util.GathActionDict.TryGetValue(b, out var i) ? i.RequiredLv : 0);
+                foreach (var buff in ordered)
+                {
+                    if (!first)
+                        ImGui.SameLine(0, tight);
+                    if (DrawCustomBuffIcon(buff, job, profile))
+                        first = false;
+                }
+            }
+        }
+
+        /// <summary>One Custom-list icon toggle with its tooltip. False when the action isn't known for this job (nothing drawn).</summary>
+        private static bool DrawCustomBuffIcon(GatherBuffId buff, Job job, Gather_Util.ProfileClass profile)
+        {
+            if (!Gather_Util.GathActionDict.TryGetValue(buff, out var info) || !info.ClassAction.TryGetValue(job, out var classInfo))
+                return false;
+
+            var enabled = profile.Buffs.TryGetValue(buff, out var settings) && settings.Enabled;
+            if (ImGui_Ice.ImageButton(classInfo.IconId, $"buffrow_{buff}", enabled))
+            {
+                SetCustomBuff(profile, buff, !enabled);
+                Changed();
+            }
+
+            if (ImGui.IsItemHovered())
+            {
+                var tip = $"{BuffHeader(buff, job)}\n{(enabled ? "On: cast on every node" : "Off")}";
+                if (Gather_Util.PickOneBuffGroups.Any(g => g.Contains(buff)))
+                    tip += "\nShares a status with its other tiers, so only one can be on.";
+                if (Player.Level < info.RequiredLv)
+                    tip += "\nYour level is too low, so it's skipped for now.";
+                tip += "\nMax casts and min integrity: Buffs tab > Custom (assist).";
+                ImGui.SetTooltip(tip);
+            }
+
+            return true;
         }
 
         private static void DrawBuffLabel(GatherBuffId buff, bool enabled)
