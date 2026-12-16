@@ -1,6 +1,8 @@
 using ECommons.ExcelServices;
+using ECommons.GameHelpers;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using GatherChill.ConfigFiles;
+using GatherChill.Utilities.Tools;
 using System.Collections.Generic;
 
 namespace GatherChill.Utilities.GatheringHelpers.GatherListUtils;
@@ -69,8 +71,34 @@ internal static partial class GatherList_Util
     public static bool CanGather(uint itemId)
     {
         var targetId = ResolveGatherItemId(itemId);
-        return Gather_Util.Sheet_ItemInfo.TryGetValue(targetId, out var itemInfo)
-            && (itemInfo.NormalRoutes.Count != 0 || itemInfo.TimedRoutes.Count != 0);
+        if (!Gather_Util.Sheet_ItemInfo.TryGetValue(targetId, out var itemInfo)
+            || (itemInfo.NormalRoutes.Count == 0 && itemInfo.TimedRoutes.Count == 0))
+            return false;
+
+        // No route selection saved for it = no level restriction
+        if (!C.ItemRoutes.TryGetValue(targetId, out var selection)
+            && !C.ItemRoutes.TryGetValue(itemId, out selection))
+            return true;
+
+        return selection.EnabledRoutes.All(x =>
+            // Custom routes (99000+) aren't in the sheet, treat them as gatherable
+            !Sheet_RouteInfo.TryGetValue(x, out var routeInfo)
+            || Player.GetLevel(routeInfo.Job) >= RequiredLevel(x, itemInfo.Level));
+    }
+
+    /// <summary>
+    /// Lowest level that can gather from this route. <br></br>
+    /// The node's level is the minimum (a Lv 25 node needs 25 and holds items 25-29).
+    /// Falls back to the item's level rounded down to its band when the node level is missing.
+    /// </summary>
+    private static int RequiredLevel(uint routeId, int itemLevel)
+    {
+        // The node level is the minimum to see the node (a Lv 25 node holds items 25-29)
+        if (Sheet_RouteInfo.TryGetValue(routeId, out var routeInfo) && routeInfo.Level > 0)
+            return (int)routeInfo.Level;
+
+        // No node level: round the item's level down to its node band (27 -> 25)
+        return itemLevel < 5 ? 1 : (itemLevel / 5) * 5;
     }
 
     public static bool CanGatherJob(uint itemId, Job job)

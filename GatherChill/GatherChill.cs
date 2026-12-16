@@ -12,6 +12,7 @@ using GatherChill.Ui.Windows;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Replay;
 using GatherChill.Utilities.Tools;
+using GatherChill.Utilities.Utility;
 using ECommons.Logging;
 using Pictomancy;
 using System.Diagnostics;
@@ -88,6 +89,7 @@ public sealed class GatherChill : IDalamudPlugin
 
         Svc.Framework.Update += Tick;
         Svc.PluginInterface.UiBuilder.Draw += OnDraw;
+        Svc.ClientState.Logout += OnLogout;
 
         // The heavy part of startup (embedded JSON + Lumina sheets) runs off the game thread,
         // so loading the plugin no longer freezes a frame.
@@ -184,6 +186,8 @@ public sealed class GatherChill : IDalamudPlugin
         IsReady = true;
     }
 
+    private void OnLogout(int type, int code) => Utils.ResetMapTimer();
+
     private void OpenMainUi() => mainWindow.IsOpen = true;
     private void OpenConfigUi() => debugWindow.IsOpen = true;
 
@@ -197,6 +201,8 @@ public sealed class GatherChill : IDalamudPlugin
             SchedulerMain.Tick();
             Task_ManualGather.PassiveTick();
             NodeRecorder.Tick();
+            // Asks the server for the map cooldown once per login (no-op after the first call)
+            Utils.EnsureMapTimer();
         }
         Pandora_Handler.Tick();
         TextAdvancedManager.Tick();
@@ -219,6 +225,7 @@ public sealed class GatherChill : IDalamudPlugin
         disposed = true;
         Safe(() => Svc.Framework.Update -= Tick);
         Safe(() => Svc.PluginInterface.UiBuilder.Draw -= OnDraw);
+        Safe(() => Svc.ClientState.Logout -= OnLogout);
         if (windowSystem != null)
         {
             Safe(() => Svc.PluginInterface.UiBuilder.Draw -= windowSystem.Draw);

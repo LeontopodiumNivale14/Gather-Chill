@@ -1,4 +1,5 @@
-﻿using Dalamud.Game.ClientState.Objects.SubKinds;
+﻿using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using ECommons.ExcelServices;
 using ECommons.GameHelpers;
 using ECommons.Throttlers;
@@ -6,6 +7,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using GatherChill.Scheduler;
+using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Tools;
 using System.Collections.Generic;
 using static ECommons.UIHelpers.AddonMasterImplementations.AddonMaster;
@@ -306,5 +308,136 @@ public static partial class Utils
             return 0;
 
         return (int)manager->GetEmptySlotsInBag();
+    }
+
+    private static int _mapRequestCount;
+    private static long _mapRequestAt;
+    // The game doesn't refresh NextMapAllowanceTimestamp when you gather a map, so we track it ourselves
+    private static long _localMapNext;
+    private static int _lastMapCount = -1;
+    private static long _lastGatheringSeen;
+    private static uint[]? _mapIds;
+
+    /// <summary>
+    /// Called from Tick while logged in.<br></br>
+    /// - Asks the server for the map allowance timestamp once per login (same request the Timers window makes).<br></br>
+    /// - Watches the inventory: when a map shows up while gathering, the cooldown is set to now + 18h and the server is asked again.
+    /// </summary>
+    internal static unsafe void EnsureMapTimer()
+    {
+        var state = UIState.Instance();
+        if (state is null)
+            return;
+
+        // Ask the server while the value is still unknown: up to 3 tries, 10s apart (the first one can go out too early after login)
+        var now = Environment.TickCount64;
+        if (state->NextMapAllowanceTimestamp <= 0 && _mapRequestCount < 3 && now - _mapRequestAt >= 10_000)
+        {
+            _mapRequestCount++;
+            _mapRequestAt = now;
+            state->RequestResetTimestamps();
+        }
+
+        if (Svc.Condition[ConditionFlag.Gathering] || Svc.Condition[ConditionFlag.ExecutingGatheringAction])
+            _lastGatheringSeen = Environment.TickCount64;
+
+        if (!EzThrottler.Throttle("GatherChill_MapWatch", 1000))
+            return;
+
+        _mapIds ??= Gather_Util.Sheet_ItemInfo.Where(x => x.Value.IsMap).Select(x => x.Key).ToArray();
+
+        var count = 0;
+        foreach (var id in _mapIds)
+            count += GetItemCount(id);
+
+        // Only counts as "gathered a map" if we were at a node in the last few seconds (not a trade / market buy)
+        var gatheredRecently = Environment.TickCount64 - _lastGatheringSeen < 5000;
+        if (_lastMapCount >= 0 && count > _lastMapCount && gatheredRecently)
+        {
+            _localMapNext = DateTimeOffset.UtcNow.AddHours(18).ToUnixTimeSeconds();
+            IceLogging.Debug("Gathered a map, map allowance set to 18h from now", "Map Timer");
+            state->RequestResetTimestamps();
+        }
+
+        _lastMapCount = count;
+    }
+
+    /// <summary>
+    /// Call on logout so the next login asks again (and another character doesn't inherit this one's timer)
+    /// </summary>
+    internal static void ResetMapTimer()
+    {
+        _mapRequestCount = 0;
+        _mapRequestAt = 0;
+        _localMapNext = 0;
+        _lastMapCount = -1;
+    }
+
+    /// <summary>
+    /// True if a map can be gathered right now.<br></br>
+    /// <paramref name="known"/> is false while the server hasn't sent the timestamp yet (it reads 0), in that case this returns true
+    /// so nothing gets blocked on a value we don't have.
+    /// </summary>
+    public static unsafe bool CanGatherMap(out TimeSpan remaining, out bool known)
+    {
+        remaining = TimeSpan.Zero;
+        known = false;
+        var state = UIState.Instance();
+        if (state is null)
+            return true;
+
+        // Whichever is later: what the server told us, or what we saw ourselves after gathering one
+        var timestamp = Math.Max(state->NextMapAllowanceTimestamp, _localMapNext);
+        if (timestamp <= 0)
+            return true;
+
+        known = true;
+        var next = DateTimeOffset.FromUnixTimeSeconds(timestamp);
+        remaining = next - DateTimeOffset.UtcNow;
+        if (remaining <= TimeSpan.Zero)
+        {
+            remaining = TimeSpan.Zero;
+            return true;
+        }
+        return false;
+    }
+
+    public static bool CanGatherMap(out TimeSpan remaining) => CanGatherMap(out remaining, out _);
+
+    /// <summary>
+    /// True if this item is a treasure map and the 18h allowance hasn't reset yet.
+    /// Unknown (timestamp still 0) counts as not blocked.
+    /// </summary>
+    public static bool IsMapOnCooldown(uint itemId)
+        => Gather_Util.Sheet_ItemInfo.TryGetValue(itemId, out var info)
+           && info.IsMap
+           && !CanGatherMap(out _);
+
+    /// <summary>
+    /// True if we're on our home world. While the player isn't loaded (zoning, login) this returns true,
+    /// so nothing gets dropped on a value we don't have.
+    /// </summary>
+    public static bool IsOnHomeWorld()
+        => !Player.Available || Player.IsInHomeWorld;
+
+    /// <summary>
+    /// Timed routes (legendary / unspoiled / ephemeral) only spawn on the home world.
+    /// </summary>
+    public static bool IsTimedRoute(uint routeId)
+        => Gather_Util.Sheet_RouteInfo.TryGetValue(routeId, out var info)
+           && info.Kind is not global::GatherChill.Enums.GatherNodeKind.Regular;
+
+    /// <summary>
+    /// True if we're off our home world and every route enabled for this item is timed, so the run will skip it.
+    /// </summary>
+    public static bool IsTimedSkippedOffHomeWorld(uint itemId)
+    {
+        if (IsOnHomeWorld())
+            return false;
+
+        if (!C.ItemRoutes.TryGetValue(itemId, out var selection) || selection.EnabledRoutes.Count == 0)
+            return false;
+
+        return selection.EnabledRoutes.All(IsTimedRoute);
     }
 }

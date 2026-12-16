@@ -32,27 +32,17 @@ namespace GatherChill.Ui.Windows
         public tabSelector CurrentTab = tabSelector.Other;
 
         // Ice theme for the window itself (background, title bar). Has to wrap Begin(), so it's pushed in PreDraw and popped in PostDraw.
-        private int _windowColorsPushed = 0;
+        private IDisposable? _windowChrome;
 
         public override void PreDraw()
         {
-            _windowColorsPushed = 0;
-            if (!C.UseIceTheme)
-                return;
-
-            ImGui.PushStyleColor(ImGuiCol.WindowBg, Theme_Colors.DarkSlate);
-            ImGui.PushStyleColor(ImGuiCol.TitleBg, Theme_Colors.DeepIceBlue);
-            ImGui.PushStyleColor(ImGuiCol.TitleBgActive, Theme_Colors.DarkIceBlue);
-            ImGui.PushStyleColor(ImGuiCol.TitleBgCollapsed, Theme_Colors.DeepIceBlue);
-            ImGui.PushStyleColor(ImGuiCol.Border, Theme_Colors.PopupBorder);
-            _windowColorsPushed = 5;
+            _windowChrome = Theme_Colors.PushIceWindowChrome();
         }
 
         public override void PostDraw()
         {
-            if (_windowColorsPushed > 0)
-                ImGui.PopStyleColor(_windowColorsPushed);
-            _windowColorsPushed = 0;
+            _windowChrome?.Dispose();
+            _windowChrome = null;
         }
 
         public override void Draw()

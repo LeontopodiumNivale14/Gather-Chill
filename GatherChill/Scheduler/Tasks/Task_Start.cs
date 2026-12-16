@@ -2,6 +2,7 @@
 using GatherChill.Enums;
 using GatherChill.Scheduler.Handlers;
 using GatherChill.Utilities.GatheringHelpers;
+using GatherChill.Utilities.GatheringHelpers.GatherListUtils;
 using GatherChill.Utilities.Tools;
 using GatherChill.Utilities.Utility;
 using System.Collections.Generic;
@@ -152,7 +153,13 @@ namespace GatherChill.Scheduler.Tasks
             // ItemProgress is kept in sync by the tick, so "still needs gathering" is "tracked and not complete"
             var itemList = GatherJobs.ActiveList
                 .Where(x => Gather_Helper.ItemProgress.Any(p => p.ItemId == x.ItemId && !p.IsComplete))
+                .Where(x => GatherList_Util.CanGather(x.ItemId))
+                .Where(x => !Utils.IsMapOnCooldown(x.ItemId))
+                .Where(x => !Utils.IsTimedSkippedOffHomeWorld(x.ItemId))
                 .ToList();
+
+            if (!Utils.IsOnHomeWorld() && EzThrottler.Throttle("TimedOffHomeWorldLog", 30000))
+                IceLogging.Info("Not on our home world, so timed node items are being skipped", tag);
 
             if (itemList.Count != 0 && Utils.GetFreeSlotCount() > 1)
             {

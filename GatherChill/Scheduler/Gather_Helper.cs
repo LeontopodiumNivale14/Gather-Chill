@@ -192,6 +192,17 @@ namespace GatherChill.Scheduler
         /// </summary>
         public static List<uint> GetRoutes(uint itemId)
         {
+            var routes = GetRoutesAnyWorld(itemId);
+
+            // Timed nodes only spawn on the home world, so don't try them anywhere else
+            if (!Utils.IsOnHomeWorld())
+                routes.RemoveAll(Utils.IsTimedRoute);
+
+            return routes;
+        }
+
+        private static List<uint> GetRoutesAnyWorld(uint itemId)
+        {
             var routes = new List<uint>();
             C.ItemRoutes.TryGetValue(itemId, out var selection);
 

@@ -5,6 +5,7 @@ using GatherChill.Scheduler.Tasks;
 using GatherChill.Utilities;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Replay;
+using GatherChill.Utilities.Utility;
 
 namespace GatherChill.Scheduler
 {
@@ -117,7 +118,7 @@ namespace GatherChill.Scheduler
 
             // On a timed route: reset once its window closes
             if (routeInfo.Kind is not GatherNodeKind.Regular)
-                return !routeInfo.TimedInfo.Any(x => x.IsUp());
+                return !Utils.IsOnHomeWorld() || !routeInfo.TimedInfo.Any(x => x.IsUp());
 
             // On a regular route: reset if any timed route is up
             if (!EzThrottler.Throttle("TimedRouteCheck", 1000))

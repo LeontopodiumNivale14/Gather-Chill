@@ -49,6 +49,7 @@ internal partial class GatheringMode_Ui
             var spacingX = ImGui.GetStyle().ItemSpacing.X;
             ImGui.SetNextItemWidth(Math.Max(150f, ImGui.GetContentRegionAvail().X - _toolbarRightWidth - spacingX));
             ImGui.InputTextWithHint("##PlaylistSearch", "Add an item by name or id...", ref _pickerSearch, 64);
+            TrackSearchInput();
 
             ImGui.SameLine();
             var rightStartX = ImGui.GetCursorScreenPos().X;
@@ -82,12 +83,14 @@ internal partial class GatheringMode_Ui
             DrawMoreMenu();
             HandleMenuRequests();
 
-            DrawInlineSearchResults();
             DrawClearAllPopup();
             SavePopup();
 
             _modeWindow = ImGui.GetCursorPosY() + ImGui.GetStyle().WindowPadding.Y;
         }
+
+        // Before the table so its early returns (empty playlist) can't skip it
+        DrawSearchResultsPopup();
 
         using (var child_Table = ImRaii.Child("Gather Playlist: Table", ImGui.GetContentRegionAvail(), true))
         {
@@ -151,62 +154,145 @@ internal partial class GatheringMode_Ui
 
     private static float _toolbarRightWidth = 300f;
 
-    #region Inline Search Results
+    #region Search Results Popup
 
-    private const int InlineSearchMaxRows = 8;
+    // Rows shown before the list starts scrolling. Everything past that is still there, just scroll.
+    private const int SearchPopupVisibleRows = 10;
+    private const string SearchPopupWindowId = "##GatherChill_PlaylistSearchResults";
 
-    // Shows under the toolbar while something is typed in the search box. Click a row to add it.
-    private static void DrawInlineSearchResults()
+    private static bool _searchPopupOpen;
+    private static bool _searchInputActive;
+    private static Vector2 _searchAnchorPos;
+    private static float _searchAnchorWidth;
+
+    // Call right after the search InputText. Remembers where the box is so the results can float under it.
+    private static void TrackSearchInput()
     {
-        if (string.IsNullOrWhiteSpace(_pickerSearch))
+        _searchInputActive = ImGui.IsItemActive();
+        if (ImGui.IsItemActivated() || ImGui.IsItemEdited())
+            _searchPopupOpen = true;
+
+        _searchAnchorPos = new Vector2(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y + 2f);
+        _searchAnchorWidth = ImGui.GetItemRectSize().X;
+    }
+
+    // Floating list under the search box. It's its own window (drawn on top, never takes keyboard focus),
+    // so typing keeps going into the search box and nothing below it moves.
+    // Not a Tooltip window on purpose: any ImGui.SetTooltip later in the frame hides the previous tooltip window.
+    private static void DrawSearchResultsPopup()
+    {
+        if (!_searchPopupOpen || string.IsNullOrWhiteSpace(_pickerSearch))
             return;
+
+        if (_searchInputActive && ImGui.IsKeyPressed(ImGuiKey.Escape))
+        {
+            _searchPopupOpen = false;
+            return;
+        }
 
         RebuildPickerFilterIfNeeded();
 
-        ImGui.Separator();
+        var style = ImGui.GetStyle();
+        var rowHeight = ImGui.GetFrameHeight();
+        var lineHeight = rowHeight + style.ItemSpacing.Y;
+        var shownRows = Math.Clamp(_pickerFiltered.Count, 1, SearchPopupVisibleRows);
+        var height = shownRows * lineHeight - style.ItemSpacing.Y + style.WindowPadding.Y * 2;
+
+        ImGui.SetNextWindowPos(_searchAnchorPos);
+        ImGui.SetNextWindowSize(new Vector2(Math.Max(_searchAnchorWidth, 250f), height));
+
+        const ImGuiWindowFlags flags = ImGuiWindowFlags.NoTitleBar
+                                     | ImGuiWindowFlags.NoResize
+                                     | ImGuiWindowFlags.NoMove
+                                     | ImGuiWindowFlags.NoSavedSettings
+                                     | ImGuiWindowFlags.NoFocusOnAppearing
+                                     | ImGuiWindowFlags.NoNav
+                                     | ImGuiWindowFlags.NoDocking;
+
+        // Look like a popup (same background/border as the ... menu)
+        using var bg = ImRaii.PushColor(ImGuiCol.WindowBg, ImGui.GetColorU32(ImGuiCol.PopupBg));
+        using var border = ImRaii.PushStyle(ImGuiStyleVar.WindowBorderSize, style.PopupBorderSize);
+
+        if (!ImGui.Begin(SearchPopupWindowId, flags))
+        {
+            ImGui.End();
+            return;
+        }
+
+        // Keep it in front of the main window for drawing and for mouse hover/clicks
+        ImGuiP.BringWindowToDisplayFront(ImGuiP.GetCurrentWindow());
+
+        var popupFocused = ImGui.IsWindowFocused();
+        var popupHovered = ImGui.IsWindowHovered();
+
         if (_pickerFiltered.Count == 0)
         {
-            ImGui.TextDisabled("No gatherable items match that.");
-            return;
-        }
-
-        var rowHeight = ImGui.GetFrameHeight();
-        foreach (var (itemId, item) in _pickerFiltered.Take(InlineSearchMaxRows))
-        {
-            // Exact match: picking a reducible and picking its result are separate entries
-            var added = GatherList_Util.IsInList(itemId, resolve: false);
-            var rowStart = ImGui.GetCursorScreenPos();
-
-            var clicked = ImGui.Selectable($"##search{itemId}", false, ImGuiSelectableFlags.None, new Vector2(0, rowHeight));
-
-            ImGui.SetCursorScreenPos(rowStart);
-            if (GameIcons.TryGetScaledIcon(item.IconId, (int)MathF.Round(rowHeight), out var texture))
-                ImGui.Image(texture.Handle, new Vector2(rowHeight));
-            else
-                ImGui.Dummy(new Vector2(rowHeight));
-
-            ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            if (added)
-                ImGui.TextDisabled($"{item.Name} (added)");
-            else
-                ImGui.TextUnformatted(item.Name);
-
-            DrawReductionHint(itemId);
-
-            if (!clicked || added)
-                continue;
-
-            if (GatherList_Util.TryAdd(itemId, 1, resolve: false))
-                C.SaveDebounced();
-
-            _pickerSearch = string.Empty;
-            return;
+            ImGui.TextDisabled("No gatherable items match that.");
+        }
+        else
+        {
+            DrawSearchResultRows(rowHeight, lineHeight);
         }
 
-        var hidden = _pickerFiltered.Count - InlineSearchMaxRows;
-        if (hidden > 0)
-            ImGui.TextDisabled($"+{hidden} more, keep typing to narrow it down");
+        if (popupFocused && ImGui.IsKeyPressed(ImGuiKey.Escape))
+            _searchPopupOpen = false;
+
+        ImGui.End();
+
+        // Clicked somewhere else: hide it. Clicking back into the search box opens it again.
+        if (!_searchInputActive && !popupFocused && !popupHovered)
+            _searchPopupOpen = false;
+    }
+
+    private static void DrawSearchResultRows(float rowHeight, float lineHeight)
+    {
+        var clipper = ImGui.ImGuiListClipper();
+        clipper.Begin(_pickerFiltered.Count, lineHeight);
+
+        uint addedId = 0;
+        while (clipper.Step())
+        {
+            for (var i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+            {
+                var (itemId, item) = _pickerFiltered[i];
+
+                // Exact match: picking a reducible and picking its result are separate entries
+                var added = GatherList_Util.IsInList(itemId, resolve: false);
+                var rowStart = ImGui.GetCursorScreenPos();
+
+                var clicked = ImGui.Selectable($"##search{itemId}", false, ImGuiSelectableFlags.None, new Vector2(0, rowHeight));
+
+                ImGui.SetCursorScreenPos(rowStart);
+                if (GameIcons.TryGetScaledIcon(item.IconId, (int)MathF.Round(rowHeight), out var texture))
+                    ImGui.Image(texture.Handle, new Vector2(rowHeight));
+                else
+                    ImGui.Dummy(new Vector2(rowHeight));
+
+                ImGui.SameLine();
+                ImGui.AlignTextToFramePadding();
+                if (added)
+                    ImGui.TextDisabled($"{item.Name} (added)");
+                else
+                    ImGui.TextUnformatted(item.Name);
+
+                DrawReductionHint(itemId);
+
+                if (clicked && !added)
+                    addedId = itemId;
+            }
+        }
+        clipper.End();
+        clipper.Destroy();
+
+        if (addedId == 0)
+            return;
+
+        if (GatherList_Util.TryAdd(addedId, 1, resolve: false))
+            C.SaveDebounced();
+
+        _pickerSearch = string.Empty;
+        _searchPopupOpen = false;
     }
 
     #endregion
@@ -690,10 +776,7 @@ internal partial class GatheringMode_Ui
 
     #endregion
 
-    #region Item Picker Popup
-
-    private const string PickerPopupId = "GatherChill_ItemPickerPopup";
-    private const int PickerPageSize = 15;
+    #region Item Search Filter
 
     /// <summary>false = sort by name, true = sort by itemId</summary>
     private static bool PickerSortById = false;
@@ -711,11 +794,7 @@ internal partial class GatheringMode_Ui
     private static string _pickerLastSearch = null;
     private static int _pickerLastSheetCount = -1;
     private static bool _pickerLastSortById = false;
-    private static int _pickerPage = 0;
-    private static bool _pickerOpenRequested;
     private static List<KeyValuePair<uint, Gather_Util.ItemEntry>> _pickerFiltered = new();
-
-    private static int PickerMaxPage => Math.Max(0, (_pickerFiltered.Count - 1) / PickerPageSize);
 
     private static bool IsItemBlacklisted(Gather_Util.ItemEntry item)
     {
@@ -732,85 +811,6 @@ internal partial class GatheringMode_Ui
         }
 
         return false;
-    }
-
-    private static void OpenItemPicker()
-    {
-        _pickerSearch = "";
-        _pickerLastSearch = null; // forces a rebuild, which also resets the page
-        _pickerOpenRequested = true;
-    }
-
-    private static void DrawItemPicker()
-    {
-        if (_pickerOpenRequested)
-        {
-            ImGui.OpenPopup(PickerPopupId);
-            _pickerOpenRequested = false;
-        }
-
-        ImGui.SetNextWindowSizeConstraints(new Vector2(420, 0), new Vector2(600, 700));
-        if (!ImGui.BeginPopup(PickerPopupId))
-            return;
-
-        RebuildPickerFilterIfNeeded();
-
-        ImGui.SetNextItemWidth(-1);
-        if (ImGui.IsWindowAppearing())
-            ImGui.SetKeyboardFocusHere();
-        ImGui.InputTextWithHint("##itemSearch", "Search by name or id...", ref _pickerSearch, 64);
-
-        ImGui.Separator();
-        DrawPickerRows();
-        ImGui.Separator();
-        DrawPickerPageControls();
-
-        ImGui.EndPopup();
-    }
-
-    private static void DrawPickerRows()
-    {
-        if (_pickerFiltered.Count == 0)
-        {
-            ImGui.TextDisabled("No items found.");
-            return;
-        }
-
-        var rowHeight = ImGui.GetFrameHeight();
-        var pageItems = _pickerFiltered.Skip(_pickerPage * PickerPageSize).Take(PickerPageSize);
-
-        foreach (var (itemId, item) in pageItems)
-        {
-            // Exact match: picking a reducible and picking its result are separate entries now
-            var added = GatherList_Util.IsInList(itemId, resolve: false);
-            var rowStart = ImGui.GetCursorScreenPos();
-
-            // Full-width selectable owns hover + click, icon and name are drawn on top
-            var clicked = ImGui.Selectable($"##row{itemId}", false, ImGuiSelectableFlags.None, new Vector2(0, rowHeight));
-
-            ImGui.SetCursorScreenPos(rowStart);
-            if (GameIcons.TryGetScaledIcon(item.IconId, (int)MathF.Round(rowHeight), out var texture))
-                ImGui.Image(texture.Handle, new Vector2(rowHeight));
-            else
-                ImGui.Dummy(new Vector2(rowHeight));
-
-            ImGui.SameLine();
-            ImGui.AlignTextToFramePadding();
-            if (added)
-                ImGui.TextDisabled($"{item.Name} (added)");
-            else
-                ImGui.TextUnformatted(item.Name);
-
-            DrawReductionHint(itemId);
-
-            if (!clicked || added)
-                continue;
-
-            if (GatherList_Util.TryAdd(itemId, 1, resolve: false))
-                C.SaveDebounced();
-            ImGui.CloseCurrentPopup();
-            return;
-        }
     }
 
     private const uint ReductionHintIconId = 121;
@@ -867,29 +867,6 @@ internal partial class GatheringMode_Ui
         ImGui.BulletText(inList ? $"{info.Name} (added)" : info.Name);
     }
 
-    private static void DrawPickerPageControls()
-    {
-        var maxPage = PickerMaxPage;
-
-        // page <= 0 : at (or before) the first page -> can't go back
-        ImGui.BeginDisabled(_pickerPage <= 0);
-        if (ImGui.Button("<<")) _pickerPage = 0;
-        ImGui.SameLine();
-        if (ImGui.Button("<")) _pickerPage--;
-        ImGui.EndDisabled();
-
-        ImGui.SameLine();
-        ImGui.Text($"Page {_pickerPage + 1} / {maxPage + 1}  ({_pickerFiltered.Count} items)");
-        ImGui.SameLine();
-
-        // page >= maxPage : at (or past) the last page -> can't go forward
-        ImGui.BeginDisabled(_pickerPage >= maxPage);
-        if (ImGui.Button(">")) _pickerPage++;
-        ImGui.SameLine();
-        if (ImGui.Button(">>")) _pickerPage = maxPage;
-        ImGui.EndDisabled();
-    }
-
     private static void RebuildPickerFilterIfNeeded()
     {
         var sheet = Gather_Util.Sheet_ItemInfo;
@@ -901,7 +878,6 @@ internal partial class GatheringMode_Ui
         _pickerLastSearch = _pickerSearch;
         _pickerLastSheetCount = sheet.Count;
         _pickerLastSortById = PickerSortById;
-        _pickerPage = 0; // any change to the results starts back on page 1
 
         var query = _pickerSearch.Trim();
         var result = sheet.AsEnumerable()

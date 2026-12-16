@@ -169,6 +169,21 @@ namespace GatherChill.Ui.Windows
             Draw = () => SettingsUi.Draw()
         };
 
+        // Ice theme for the window frame (background, title bar, border, resize grip).
+        // Begin() reads these, so they have to be pushed before it (PreDraw) and popped after End() (PostDraw).
+        private IDisposable? _windowChrome;
+
+        public override void PreDraw()
+        {
+            _windowChrome = Theme_Colors.PushIceWindowChrome();
+        }
+
+        public override void PostDraw()
+        {
+            _windowChrome?.Dispose();
+            _windowChrome = null;
+        }
+
         public override void Draw()
         {
             // Same theme the gathering side panel uses (Theme_Colors.PushIceTheme). Null when the Ice theme is off.

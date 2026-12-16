@@ -36,6 +36,7 @@ internal unsafe class GatheringSidePanel : Window
 
     // Ice theme pushed in PreDraw (so WindowBg applies) and popped in PostDraw
     private IDisposable? _theme;
+    private IDisposable? _windowChrome;
 
     public GatheringSidePanel() : base("Gather & Chill: Gathering Panel###GatherChillGatheringPanel",
         ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar
@@ -113,6 +114,7 @@ internal unsafe class GatheringSidePanel : Window
 
         Position = GetDockedPosition();
 
+        _windowChrome = Theme_Colors.PushIceWindowChrome();
         _theme = Theme_Colors.PushIceTheme();
     }
 
@@ -120,6 +122,8 @@ internal unsafe class GatheringSidePanel : Window
     {
         _theme?.Dispose();
         _theme = null;
+        _windowChrome?.Dispose();
+        _windowChrome = null;
     }
 
     public override void Draw()

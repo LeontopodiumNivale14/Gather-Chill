@@ -91,6 +91,26 @@ internal static class Theme_Colors
         return new ThemeScope(colors, style);
     }
 
+    /// <summary>
+    /// Ice colours for the window frame itself: background, title bar, border and resize grip.
+    /// These are read by Begin(), so push this in the window's PreDraw and dispose it in PostDraw
+    /// (pushing inside Draw() only reaches the contents). Returns null when the theme is off.
+    /// </summary>
+    public static IDisposable? PushIceWindowChrome()
+    {
+        if (!C.UseIceTheme)
+            return null;
+
+        return ImRaii.PushColor(ImGuiCol.WindowBg, DarkSlate)
+            .Push(ImGuiCol.TitleBg, DeepIceBlue)
+            .Push(ImGuiCol.TitleBgActive, DarkIceBlue)
+            .Push(ImGuiCol.TitleBgCollapsed, DeepIceBlue)
+            .Push(ImGuiCol.Border, PopupBorder)
+            .Push(ImGuiCol.ResizeGrip, WithAlpha(DarkIceBlue, 0.4f))
+            .Push(ImGuiCol.ResizeGripHovered, WithAlpha(ButtonHovered, 0.7f))
+            .Push(ImGuiCol.ResizeGripActive, ButtonActive);
+    }
+
     private sealed class ThemeScope(IDisposable colors, IDisposable style) : IDisposable
     {
         public void Dispose()

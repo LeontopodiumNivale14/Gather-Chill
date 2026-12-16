@@ -1,4 +1,4 @@
-using Dalamud.Interface.Textures;
+﻿using Dalamud.Interface.Textures;
 using Dalamud.Interface.Textures.TextureWraps;
 using ECommons.ExcelServices;
 using GatherChill.Enums;
@@ -116,6 +116,10 @@ public static partial class Gather_Util
         public int Level { get; set; } = 1;
         public int Star { get; set; } = 0;
         public bool IsCollectable { get; set; } = false;
+        /// <summary>
+        /// Treasure map (Item FilterGroup 18). These share the 18h map allowance, see Utils.CanGatherMap.
+        /// </summary>
+        public bool IsMap { get; set; } = false;
         public bool IsHidden { get; set; } = false;
         public ushort GatheringRow { get; set; } = 0;
         public uint RequiredQuest { get; set; } = 0;
@@ -918,11 +922,13 @@ public static partial class Gather_Util
                 uint iconId;
                 string name;
                 bool collectable = false;
+                bool isMap = false;
                 if (ExcelHelper.Sheet_Item.TryGetRow(item, out var itemSheet))
                 {
                     iconId = itemSheet.Icon;
                     name = itemSheet.Name.ToString();
                     collectable = itemSheet.IsCollectable;
+                    isMap = itemSheet.FilterGroup == 18;
                 }
                 else if (ExcelHelper.Sheet_EventItem.TryGetRow(item, out var eventItem))
                 {
@@ -953,6 +959,7 @@ public static partial class Gather_Util
                     NodeTypes = new() { routeInfo.NodeType },
                     IsHidden = isHidden,
                     IsCollectable = collectable,
+                    IsMap = isMap || MapsById.ContainsKey(item),
                     GatheringRow = (ushort)gatheringRow,
                     RequiredQuest = requiredQuest,
                     ItemRequired = requiredItem,

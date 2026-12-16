@@ -1,11 +1,14 @@
 ﻿using Dalamud.Game.Text;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using GatherChill.ConfigFiles;
 using GatherChill.Enums;
 using GatherChill.Gui;
 using GatherChill.Gui.ImGuiTable;
 using GatherChill.Utilities.GatheringHelpers;
+using GatherChill.Utilities.GatheringHelpers.GatherListUtils;
+using GatherChill.Utilities.Tools;
 using GatherChill.Utilities.Utility;
 using System.Collections.Generic;
 using static GatherChill.Ui.Tables.Table_Items;
@@ -217,6 +220,39 @@ internal class Table_GatherPlaylist
                                      $"This item will not be able to be gathered");
                 }
             }
+
+            if (!GatherList_Util.CanGather(row.ItemId))
+            {
+                ImGui.SameLine();
+                ImGui_Ice.IconWithTooltip(FontAwesomeIcon.ExclamationTriangle, "Can't gather, not high enough level", false);
+            }
+
+            // Timed nodes only spawn on the home world
+            if (Utils.IsTimedSkippedOffHomeWorld(row.ItemId))
+            {
+                ImGui.SameLine();
+                ImGui_Ice.IconWithTooltip(FontAwesomeIcon.Globe,
+                    "Timed node: you're not on your home world.\nThis item is skipped until you go back home", false);
+            }
+
+            // Treasure maps (Item FilterGroup 18) share the 18h map allowance
+            if (sheetInfo.IsMap)
+            {
+                var canGather = Utils.CanGatherMap(out var remaining, out var known);
+                if (!known)
+                {
+                    ImGui.SameLine();
+                    ImGui_Ice.IconWithTooltip(FontAwesomeIcon.QuestionCircle,
+                        "Map cooldown not loaded yet.\nIt's requested on login, or open the Timers window to load it.", false);
+                }
+                else if (!canGather)
+                {
+                    ImGui.SameLine();
+                    ImGui_Ice.IconWithTooltip(FontAwesomeIcon.Clock,
+                        $"Map on cooldown, next one in {(int)remaining.TotalHours:00}:{remaining.Minutes:00}:{remaining.Seconds:00}\n" +
+                        "This map can't be gathered until then", false);
+                }
+            }
         }
     }
 
@@ -385,11 +421,10 @@ internal class Table_GatherPlaylist
 
         public override void DrawColumn(Config.ItemInfo row)
         {
-            var shiftHeld = ImGui.IsKeyDown(ImGuiKey.LeftShift) || ImGui.IsKeyDown(ImGuiKey.RightShift);
-            if (!ImGuiEx.IconButton(FontAwesomeIcon.Trash, $"Remove_{row.ItemId}", enabled: shiftHeld))
-                return;
-
-            _onRemove(row);
+            if (ImGuiEx.IconButton(FontAwesomeIcon.Trash, $"Remove_{row.ItemId}"))
+            {
+                _onRemove(row);
+            }
         }
     }
 }
