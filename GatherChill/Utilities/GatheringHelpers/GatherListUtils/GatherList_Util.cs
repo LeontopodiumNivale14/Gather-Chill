@@ -88,7 +88,7 @@ internal static partial class GatherList_Util
 
     /// <summary>
     /// Lowest level that can gather from this route. <br></br>
-    /// The node's level is the minimum (a Lv 25 node needs 25 and holds items 25-29).
+    /// The node's level is the maximum (a Lv 25 node needs 20 and holds items 21-25).
     /// Falls back to the item's level rounded down to its band when the node level is missing.
     /// </summary>
     private static int RequiredLevel(uint routeId, int itemLevel)
