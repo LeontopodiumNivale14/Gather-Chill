@@ -88,17 +88,17 @@ internal static partial class GatherList_Util
 
     /// <summary>
     /// Lowest level that can gather from this route. <br></br>
-    /// The node's level is the minimum (a Lv 25 node needs 25 and holds items 25-29).
+    /// The node's level is the maximum (a Lv 25 node needs 20 and holds items 21-25).
     /// Falls back to the item's level rounded down to its band when the node level is missing.
     /// </summary>
     private static int RequiredLevel(uint routeId, int itemLevel)
     {
         // The node level is the minimum to see the node (a Lv 25 node holds items 25-29)
         if (Sheet_RouteInfo.TryGetValue(routeId, out var routeInfo) && routeInfo.Level > 0)
-            return (int)routeInfo.Level;
+            return (int)routeInfo.Level - 5;
 
         // No node level: round the item's level down to its node band (27 -> 25)
-        return itemLevel < 5 ? 1 : (itemLevel / 5) * 5;
+        return itemLevel <= 5 ? 1 : ((itemLevel - 1) / 5) * 5;
     }
 
     public static bool CanGatherJob(uint itemId, Job job)
