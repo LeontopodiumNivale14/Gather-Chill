@@ -84,6 +84,7 @@ namespace GatherChill.Scheduler
                 return;
 
             runStarted = true;
+            Gather_Helper.RunStartedAt = DateTime.Now;
 
             if (C.Overlay_OpenUponRun)
                 P.gatherOverlay.IsOpen = true;
@@ -96,6 +97,7 @@ namespace GatherChill.Scheduler
                 return;
 
             runStarted = false;
+            Gather_Helper.RunStartedAt = null;
 
             if (C.Overlay_CloseUponStop)
                 P.gatherOverlay.IsOpen = false;

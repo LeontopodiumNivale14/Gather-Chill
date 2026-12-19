@@ -120,6 +120,9 @@ namespace GatherChill.Scheduler
 
         public static List<ProgressInfo> ItemProgress = new();
 
+        /// <summary>When the current run left idle (for the overlay's run timer). null while idle.</summary>
+        public static DateTime? RunStartedAt = null;
+
         /// <summary>
         /// Call every tick while NOT idle. Keeps ItemProgress in line with the gather list:
         /// - new items (list edits, IPC) get their baseline locked in when they show up

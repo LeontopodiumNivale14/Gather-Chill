@@ -88,6 +88,18 @@ namespace GatherChill.Scheduler.Tasks
 
         #region Task
 
+        /// <summary>
+        /// For the overlay: which node group of the current route we're on (1-based) and how many there are.
+        /// (0, 0) when no route is loaded or the loaded one isn't the current route.
+        /// </summary>
+        internal static (int Node, int Count) RouteProgress()
+        {
+            if (selectedRoute == null || GatherRoute.Count == 0 || selectedRoute.RouteId != Gather_Helper.GatherRoute.routeId)
+                return (0, 0);
+
+            return (Math.Min(RouteIndex, GatherRoute.Count - 1) + 1, GatherRoute.Count);
+        }
+
         public static void NormalItem_Enqueue()
         {
             if (GenericHelpers.TryGetAddonMaster<Utilities.ExtraAddons.Gathering>("Gathering", out var gather) && gather.IsAddonReady || TryGetAddonMaster<GatheringMasterpiece>(out var masterpiece) && masterpiece.IsAddonReady)

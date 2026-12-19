@@ -15,6 +15,7 @@ public partial class Config
     public bool Compact_Icons { get; set; } = false;
     public bool Overlay_OpenUponRun { get; set; } = true;
     public bool Overlay_CloseUponStop { get; set; } = true;
+    public OverlaySize Overlay_Size { get; set; } = OverlaySize.Full; // run overlay: Full / Minimized / Super minimized (one line)
     public bool Playlist_ZoneView { get; set; } = false; // Gather playlist: show the in-order list as collapsible zone sections
 
     // Side panel docked to the game's gathering window

@@ -90,17 +90,7 @@ namespace GatherChill.Ui.Windows
             {
                 Icon = FontAwesomeIcon.TicketAlt,
                 Label = "Gather Scripts",
-                Draw = () =>
-                {
-                    using (var child = ImRaii.Child($"Script Window"))
-                    {
-                        if (!child.Success)
-                            return;
-
-                        ImGui.Text($"Work in progress");
-                        ImGui.Text($"Come back later");
-                    }
-                }
+                Draw = () => CollectablesTab_Ai.Draw(),
             },
             [WindowSelection.Diadem] = new()
             {

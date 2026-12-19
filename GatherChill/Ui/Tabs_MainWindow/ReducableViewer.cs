@@ -20,6 +20,9 @@ namespace GatherChill.Ui.Tabs_MainWindow
 
                 using (var table = ImRaii.Table("Reduction Table Viewer", 5, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY))
                 {
+                    if (!table.Success)
+                        return;
+
                     ImGui.TableSetupColumn("Exp");
                     ImGui.TableSetupColumn("Item");
                     ImGui.TableSetupColumn("Reduce [Main]");
