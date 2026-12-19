@@ -95,10 +95,10 @@ internal static partial class GatherList_Util
     {
         // The node level is the minimum to see the node (a Lv 25 node holds items 25-29)
         if (Sheet_RouteInfo.TryGetValue(routeId, out var routeInfo) && routeInfo.Level > 0)
-            return (int)routeInfo.Level;
+            return (int)routeInfo.Level - 5;
 
         // No node level: round the item's level down to its node band (27 -> 25)
-        return itemLevel < 5 ? 1 : (itemLevel / 5) * 5;
+        return itemLevel <= 5 ? 1 : ((itemLevel - 1) / 5) * 5;
     }
 
     public static bool CanGatherJob(uint itemId, Job job)
