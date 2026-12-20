@@ -280,8 +280,14 @@ namespace GatherChill.Scheduler.Tasks
                     return false;
                 }
 
-                if (Utils.GetFreeSlotCount() <= 1)
-                    IceLogging.Info("We only have one free slot remaining, and that will defitenly bite us in the ass... please clear out your inventory", tag);
+                var freeSlots = Utils.GetFreeSlotCount();
+                if (freeSlots <= 1 && itemList.Count != 0)
+                {
+                    // Unable to gather. Insufficient inventory space.
+                    var message = $"{Svc.SeStringEvaluator.EvaluateFromLogMessage(1057).ExtractText()} ({freeSlots}/2)";
+                    Svc.Toasts.ShowError(message);
+                    IceLogging.Info(message, tag);
+                }
                 else
                     IceLogging.Info("We've ran out of items to gather, so we're going to stop", tag);
                 // The IPC caller carries on from here, so only the user's own list goes to the return point
