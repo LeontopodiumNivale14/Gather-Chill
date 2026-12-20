@@ -860,6 +860,7 @@ namespace GatherChill.Ui.Tabs_MainWindow
             target.GatherAmount = saved.GatherAmount;
             target.KeepAmount = saved.KeepAmount;
             target.Mode = saved.Mode;
+            target.Extras = saved.Extras;
         }
     }
 }

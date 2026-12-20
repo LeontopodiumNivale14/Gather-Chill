@@ -13,6 +13,7 @@ public partial class Config
         public int GatherAmount { get; set; } = 1;
         public int KeepAmount { get; set; } = 1;
         public GatherMode Mode { get; set; } = GatherMode.Gather;
+        public bool Extras { get; set; } = false;
     }
 
     public enum ItemQuality

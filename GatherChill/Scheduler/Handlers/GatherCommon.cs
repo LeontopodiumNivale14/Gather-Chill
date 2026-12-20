@@ -25,6 +25,9 @@ namespace GatherChill.Scheduler.Handlers
     {
         #region State
 
+        // Plan for the whole node in Gather Assist and when gathering extras.
+        internal const int MaxNeed = 9999;
+
         private static GatherProfile SelectedProfile = null;
 
         // Collectables don't flag ExecutingGatheringAction during the animation, so we remember what we last sent

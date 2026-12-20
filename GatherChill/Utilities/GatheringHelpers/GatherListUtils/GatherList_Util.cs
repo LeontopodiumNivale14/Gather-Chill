@@ -119,7 +119,7 @@ internal static partial class GatherList_Util
     /// Returns false if the item isn't a known gatherable.
     /// </summary>
     /// <param name="resolve">See <see cref="IsInList"/>.</param>
-    public static bool TryAdd(uint itemId, int amount, bool resolve = true)
+    public static bool TryAdd(uint itemId, int amount, bool resolve = true, bool extras = false)
     {
         var targetId = resolve ? ResolveGatherItemId(itemId) : itemId;
 
@@ -133,7 +133,7 @@ internal static partial class GatherList_Util
             return true;
         }
 
-        C.GatherList.Add(new Config.ItemInfo { ItemId = targetId, GatherAmount = Math.Max(1, amount) });
+        C.GatherList.Add(new Config.ItemInfo { ItemId = targetId, GatherAmount = Math.Max(1, amount), Extras = extras });
         EnsureEnabledRoutes(targetId);
         return true;
     }

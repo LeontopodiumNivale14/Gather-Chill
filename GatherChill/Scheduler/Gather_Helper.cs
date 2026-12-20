@@ -2,6 +2,7 @@
 using ECommons.Throttlers;
 using GatherChill.ConfigFiles;
 using GatherChill.Enums;
+using GatherChill.Scheduler.Handlers;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Utility;
 using System.Collections.Generic;
@@ -101,6 +102,10 @@ namespace GatherChill.Scheduler
                     return Utils.CrystalCap(ItemId) is { } cap ? Math.Min(remaining, Math.Max(cap - Current, 0)) : remaining;
                 }
             }
+
+            // Extras only affect the current node. Route selection still uses Remaining.
+            public bool ExtrasEnabled => Info?.Extras == true;
+            public int RemainingOnNode => ExtrasEnabled ? GatherCommon.MaxNeed : Remaining;
 
             // 0..1 for progress bars.
             public float Fraction
