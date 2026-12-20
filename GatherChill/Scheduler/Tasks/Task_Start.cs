@@ -1,4 +1,5 @@
-﻿using ECommons.Throttlers;
+﻿using Dalamud.Game;
+using ECommons.Throttlers;
 using GatherChill.Enums;
 using GatherChill.Scheduler.Handlers;
 using GatherChill.Utilities.GatheringHelpers;
@@ -284,9 +285,13 @@ namespace GatherChill.Scheduler.Tasks
                 if (freeSlots <= 1 && itemList.Count != 0)
                 {
                     // Unable to gather. Insufficient inventory space.
-                    var message = $"{Svc.SeStringEvaluator.EvaluateFromLogMessage(1057).ExtractText()} ({freeSlots}/2)";
-                    Svc.Toasts.ShowError(message);
-                    IceLogging.Info(message, tag);
+                    string InventoryWarning(ClientLanguage language) =>
+                        $"{Svc.SeStringEvaluator.EvaluateFromLogMessage(1057, language: language).ExtractText()} ({freeSlots}/2)";
+
+                    var language = Svc.ClientState.ClientLanguage;
+                    var english = InventoryWarning(ClientLanguage.English);
+                    Svc.Toasts.ShowError(language == ClientLanguage.English ? english : InventoryWarning(language));
+                    IceLogging.Info(english, tag);
                 }
                 else
                     IceLogging.Info("We've ran out of items to gather, so we're going to stop", tag);
