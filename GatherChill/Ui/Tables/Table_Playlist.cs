@@ -44,6 +44,7 @@ internal class Table_GatherPlaylist
 
             columns.Add(new GatherModeColumn());
             columns.Add(new GatherAmountColumn());
+            columns.Add(new ExtrasColumn());
             columns.Add(new HaveColumn());
 
             if (timed)
@@ -323,6 +324,29 @@ internal class Table_GatherPlaylist
                 row.GatherAmount = amount;
 
             C.SaveDebounced();
+        }
+    }
+
+    public sealed class ExtrasColumn : Column<Config.ItemInfo>
+    {
+        public ExtrasColumn()
+        {
+            Label = "Extras?";
+            SetFixedWidth(60 * ImGuiHelpers.GlobalScale);
+            Flags = ImGuiTableColumnFlags.WidthFixed;
+        }
+
+        public override void DrawColumn(Config.ItemInfo row)
+        {
+            var extras = row.Extras;
+            if (ImGui.Checkbox("##Extras", ref extras))
+            {
+                row.Extras = extras;
+                C.SaveDebounced();
+            }
+
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Finish the current node even after reaching the requested amount.");
         }
     }
 

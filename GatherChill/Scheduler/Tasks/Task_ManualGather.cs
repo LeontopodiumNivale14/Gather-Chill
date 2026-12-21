@@ -70,10 +70,6 @@ internal class Task_ManualGather
 
     private const string Tag = "Gather Mode: Manual";
 
-    // We aren't aiming for a certain amount, so a high number solves a lot.
-    // Plus, we can't go over the crystal cap with this, good cap to have.
-    private const int MaxNeed = 9999;
-
     // A click only becomes a lock if a gathering action starts within this long after it
     private const long PendingWindowMs = 1500;
 
@@ -558,7 +554,7 @@ internal class Task_ManualGather
             LockInItem(masterpiece.ItemID, "collectable window");
 
         StartReplayNode(masterpiece.ItemID);
-        GatherCommon.HandleCollectable(masterpiece, MaxNeed);
+        GatherCommon.HandleCollectable(masterpiece, GatherCommon.MaxNeed);
     }
 
     private static void TryAutoLock(List<Slot> slots)
@@ -630,7 +626,7 @@ internal class Task_ManualGather
         {
             var buffing = Utils.IsCrystal(goal.ItemId)
                 ? GatherCommon.Crystal_BuffCheck(gather.TotalIntegrity == gather.CurrentIntegrity)
-                : GatherCommon.PlanAndCheckBuffs(gather, _kind, goal.ItemId, goal.Chance(), goal.Boon(), goal.Amount(), MaxNeed, assistMode: true);
+                : GatherCommon.PlanAndCheckBuffs(gather, _kind, goal.ItemId, goal.Chance(), goal.Boon(), goal.Amount(), GatherCommon.MaxNeed, assistMode: true);
 
             if (buffing)
                 return;

@@ -45,6 +45,7 @@ public partial class Config
         public int GatherAmount { get; set; } = 0;
         public int KeepAmount { get; set; } = 0;
         public GatherMode Mode { get; set; } = GatherMode.Gather;
+        public bool Extras { get; set; } = false;
     }
 
     #endregion
@@ -73,7 +74,8 @@ public partial class Config
                 EnabledRoutes = new HashSet<uint>(ItemRoutes[item.ItemId].EnabledRoutes),
                 GatherAmount = item.GatherAmount,
                 KeepAmount = item.KeepAmount,
-                Mode = item.Mode
+                Mode = item.Mode,
+                Extras = item.Extras
             });
         }
 
@@ -353,7 +355,8 @@ public partial class Config
                     EnabledRoutes = new HashSet<uint>(item.EnabledRoutes ?? new()),
                     GatherAmount = Math.Max(0, item.GatherAmount),
                     KeepAmount = Math.Max(0, item.KeepAmount),
-                    Mode = item.Mode
+                    Mode = item.Mode,
+                    Extras = item.Extras
                 });
             }
 

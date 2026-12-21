@@ -635,7 +635,9 @@ namespace GatherChill.Scheduler.Tasks
             // Progress is locked in by SyncProgress and only holds targeted items.
             // Not tracked (removed from the list mid-run) is treated the same as done.
             var progress = Gather_Helper.ItemProgress.FirstOrDefault(x => x.ItemId == itemId);
-            if (progress == null || progress.IsComplete || Utils.GetFreeSlotCount() <= 1)
+            if (progress == null ||
+                (progress.ExtrasEnabled ? Utils.IsCrystalCapped(itemId) : progress.IsComplete) ||
+                Utils.GetFreeSlotCount() <= 1)
                 return FinishItem(progress?.Mode, tag);
 
             if (!Svc.Condition[ConditionFlag.Gathering])
@@ -660,11 +662,11 @@ namespace GatherChill.Scheduler.Tasks
             }
 
             if (GenericHelpers.TryGetAddonMaster<Utilities.ExtraAddons.Gathering>(out var gather) && gather.IsAddonReady)
-                return HandleNormalGather(gather, itemId, progress.Remaining);
+                return HandleNormalGather(gather, progress);
 
             if (GenericHelpers.TryGetAddonMaster<GatheringMasterpiece>(out var masterpiece) && masterpiece.IsAddonReady)
             {
-                GatherCommon.HandleCollectable(masterpiece, progress.Remaining);
+                GatherCommon.HandleCollectable(masterpiece, progress.RemainingOnNode);
                 return false;
             }
 
@@ -679,10 +681,11 @@ namespace GatherChill.Scheduler.Tasks
             return false;
         }
 
-        private static unsafe bool HandleNormalGather(Utilities.ExtraAddons.Gathering gather, uint itemId, int remaining)
+        private static unsafe bool HandleNormalGather(Utilities.ExtraAddons.Gathering gather, Gather_Helper.ProgressInfo progress)
         {
             const string tag = "Gather Route: Interaction";
 
+            var itemId = progress.ItemId;
             var routeId = Gather_Helper.GatherRoute.routeId;
 
             if (EzThrottler.Throttle("Gathering Log Time"))
@@ -714,6 +717,12 @@ namespace GatherChill.Scheduler.Tasks
                            ?? gather.GatheredItems.FirstOrDefault(x => x.IsEnabled && IsGoalItem(x.ItemID, itemId))
                            // fallback to anything else on list that could be gathered.
                            ?? gather.GatheredItems.FirstOrDefault(x => x.IsEnabled && ItemInQueueList(x.ItemID));
+            if (goalItem == null && progress.IsComplete)
+            {
+                Ecom_Handler.CloseWindow(gather.Base);
+                return false;
+            }
+
             if (goalItem == null)
                 return HandleMissingGoalItem(gather, itemId);
 
@@ -729,7 +738,7 @@ namespace GatherChill.Scheduler.Tasks
             {
                 var buffing = Utils.IsCrystal(itemId)
                     ? GatherCommon.Crystal_BuffCheck(gather.TotalIntegrity == gather.CurrentIntegrity)
-                    : GatherCommon.PlanAndCheckBuffs(gather, GetRouteKind(routeId), goalItem.ItemID, goalItem.GatherChance, goalItem.BoonChance, goalItem.GatherAmount, remaining);
+                    : GatherCommon.PlanAndCheckBuffs(gather, GetRouteKind(routeId), goalItem.ItemID, goalItem.GatherChance, goalItem.BoonChance, goalItem.GatherAmount, progress.RemainingOnNode);
 
                 if (buffing)
                     return false;

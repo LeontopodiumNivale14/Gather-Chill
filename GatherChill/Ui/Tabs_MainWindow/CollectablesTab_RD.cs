@@ -404,7 +404,7 @@ namespace GatherChill.Ui.Tabs_MainWindow
             }
             else if (ImGui.MenuItem("Add to playlist", string.Empty, false, canGather))
             {
-                if (GatherList_Util.TryAdd(row.Info.ItemId, 1, resolve: false))
+                if (GatherList_Util.TryAdd(row.Info.ItemId, 1, resolve: false, extras: true))
                 {
                     C.SaveDebounced();
                     Dirty = true;
@@ -445,7 +445,7 @@ namespace GatherChill.Ui.Tabs_MainWindow
                     var added = 0;
                     foreach (var id in Selected)
                     {
-                        if (GatherList_Util.TryAdd(id, 1, resolve: false))
+                        if (GatherList_Util.TryAdd(id, 1, resolve: false, extras: true))
                             added++;
                     }
 
