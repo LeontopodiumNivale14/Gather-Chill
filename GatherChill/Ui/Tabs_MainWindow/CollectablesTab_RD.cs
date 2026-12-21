@@ -13,7 +13,7 @@ namespace GatherChill.Ui.Tabs_MainWindow
     /// Every collectable that can be turned in for scrips, filtered by job / scrip / level.
     /// Data comes from <see cref="CollectableDatabase"/>; filters only live for this session.
     /// </summary>
-    internal static class CollectablesTab_Ai
+    internal static class CollectablesTab_RD
     {
         private enum SortMode { Scrips, Exp, Level }
 

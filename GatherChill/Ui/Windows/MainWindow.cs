@@ -90,7 +90,7 @@ namespace GatherChill.Ui.Windows
             {
                 Icon = FontAwesomeIcon.TicketAlt,
                 Label = "Gather Scripts",
-                Draw = () => CollectablesTab_Ai.Draw(),
+                Draw = () => CollectablesTab_RD.Draw(),
             },
             [WindowSelection.Diadem] = new()
             {

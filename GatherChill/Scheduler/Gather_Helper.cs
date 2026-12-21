@@ -376,6 +376,14 @@ namespace GatherChill.Scheduler
         private const float HiddenItemGp = 200f;
 
         /// <summary>
+        /// Set while we've left a node because its hidden goal item didn't show and we're short on GP for the reveal skill.
+        /// Only counts for the route + item it was set on, so a stale value can't leak into a later run.
+        /// </summary>
+        public static (uint RouteId, uint ItemId, float Gp)? HiddenRevealWait = null;
+
+        public const string HiddenRevealWaitReason = "Hidden item didn't show: waiting for GP to use the reveal skill, then going back into the node";
+
+        /// <summary>
         /// The GP we need before interacting with the current route's node, or null if nothing is being waited on.
         /// If several conditions apply, the highest threshold wins.
         /// </summary>
@@ -423,6 +431,15 @@ namespace GatherChill.Scheduler
 
             if (itemInfo.IsHidden && C.WaitGP_HiddenItem)
                 Consider(HiddenItemGp, "Hidden item: waiting for GP");
+
+            // Left the node mid-gather to come back with enough GP for the reveal skill
+            if (HiddenRevealWait is { } hidden && hidden.RouteId == route.routeId && hidden.ItemId == route.itemId)
+            {
+                // Wins ties too: same 200 GP as the setting above, but this reason says what's actually going on
+                var gp = Math.Min(hidden.Gp, Utils.MaxGp());
+                if (result is not { } current || gp >= current.Threshold)
+                    result = new GpRequirement(gp, HiddenRevealWaitReason);
+            }
 
             return result;
         }

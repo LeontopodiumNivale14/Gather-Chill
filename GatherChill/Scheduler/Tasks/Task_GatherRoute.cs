@@ -42,6 +42,10 @@ namespace GatherChill.Scheduler.Tasks
         private static bool _hiddenReported = false;  // the "item revealed" note was already written
         private static bool _toggleHidden = false;
 
+        // Hidden goal item missing + not enough GP: we leave the node, wait for GP, and come back to it.
+        private const int MaxHiddenGpWaits = 2;    // per node, so a node that never shows the item can't loop forever
+        private static int _hiddenGpWaits = 0;
+
         #endregion
 
         #region Shared helpers
@@ -541,6 +545,7 @@ namespace GatherChill.Scheduler.Tasks
 
             if (Player.DistanceTo(node) < 3.4)
             {
+                _hiddenGpWaits = 0; // fresh approach to a node
                 P.taskManager.Enqueue(() => InteractWithNode(currentNode.NodeId), "Interacting with node");
                 return true;
             }
@@ -565,6 +570,7 @@ namespace GatherChill.Scheduler.Tasks
 
             if (normalWindowReady || collectableWindowReady)
             {
+                Gather_Helper.HiddenRevealWait = null; // back in the node, the overlay can stop showing the wait
                 IceLogging.Info($"Gathering window is now visible, continuing onto GatheringInteraction Task");
                 RouteIndex += 1;
                 return true;
@@ -818,6 +824,13 @@ namespace GatherChill.Scheduler.Tasks
                 }
 
                 ReplayRecorder.Decision("HiddenFinder", $"skipped: {reason}", detail);
+
+                if (EzThrottler.Throttle("Hidden skill skipped log", 2000))
+                    IceLogging.Debug($"Hidden goal item missing, skill not used: {reason} {detail}", tag);
+
+                // Only short on GP: leave the node, wait for it, then come back and use the skill
+                if (reason == NotEnoughGpReason && TryLeaveNodeForGp(gather))
+                    return true;
             }
 
             // For some reason or another, we need to just gather the crystals (probably not available)
@@ -887,6 +900,17 @@ namespace GatherChill.Scheduler.Tasks
             var actionInfo = Gather_Util.GathActionDict[GatherBuffId.HiddenFinder];
             var actionId = actionInfo.ClassAction[Player.Job].ActionId;
 
+            // GP first: the game's action status also fails on low GP, which would hide the real reason
+            var gp = Utils.GetGp();
+
+            // gp < RequiredGp reads "we have less than the cost"
+            if (gp < actionInfo.RequiredGp)
+            {
+                reason = NotEnoughGpReason;
+                detail = $"have {gp}, need {actionInfo.RequiredGp}";
+                return false;
+            }
+
             var status = am->GetActionStatus(ActionType.Action, actionId, checkRecastActive: false, checkCastingActive: false);
             if (status != 0)
             {
@@ -895,17 +919,98 @@ namespace GatherChill.Scheduler.Tasks
                 return false;
             }
 
-            var gp = Utils.GetGp();
+            return true;
+        }
 
-            // gp < RequiredGp reads "we have less than the cost"
-            if (gp < actionInfo.RequiredGp)
+        private const string NotEnoughGpReason = "not enough GP";
+
+        /// <summary>
+        /// Closes the node and queues: wait for the window to close -> wait for the hidden skill's GP -> interact with the same node again.
+        /// False (and nothing queued) when waiting can't help: max GP is below the cost, we already waited too often here, or there's no target.
+        /// </summary>
+        private static unsafe bool TryLeaveNodeForGp(Utilities.ExtraAddons.Gathering gather)
+        {
+            const string tag = "Gather Route: Hidden GP wait";
+
+            var needGp = (float)Gather_Util.GathActionDict[GatherBuffId.HiddenFinder].RequiredGp;
+            var maxGp = Utils.MaxGp();
+
+            if (maxGp < needGp)
             {
-                reason = "not enough GP";
-                detail = $"have {gp}, need {actionInfo.RequiredGp}";
+                ReplayRecorder.Decision("HiddenFinder", "won't wait for GP: max GP is below the cost", $"max {maxGp}, need {needGp}");
                 return false;
             }
 
+            if (_hiddenGpWaits >= MaxHiddenGpWaits)
+            {
+                ReplayRecorder.Decision("HiddenFinder", "won't wait for GP again", $"already waited {_hiddenGpWaits} times on this node");
+                return false;
+            }
+
+            var target = Svc.Objects.LocalPlayer?.TargetObject;
+            if (target == null || target.ObjectKind != ObjectKind.GatheringPoint)
+                return false;
+
+            var nodeId = target.BaseId;
+            var nodeKind = GetRouteKind(Gather_Helper.GatherRoute.routeId);
+
+            _hiddenGpWaits += 1;
+
+            // Lets the overlay show why we're standing here (GetGpRequirement picks it up)
+            Gather_Helper.HiddenRevealWait = (Gather_Helper.GatherRoute.routeId, Gather_Helper.GatherRoute.itemId, needGp);
+
+            IceLogging.Info($"Hidden goal item isn't showing and we only have {Utils.GetGp()} GP. Leaving node {nodeId} to wait for {needGp} GP, then coming back", tag);
+            ReplayRecorder.Decision("HiddenFinder", "leaving node to wait for GP", $"have {Utils.GetGp()}, need {needGp}");
+            ReplayRecorder.EndNode("Left node to wait for hidden-item GP");
+
+            // Not the normal "window closed" path on purpose: that would mark a timed route as gathered.
+            UpdateGatherBuffs();
+            Ecom_Handler.CloseWindow(gather.Base);
+
+            // InteractWithNode moves RouteIndex forward once the window opens, and it already did on the first visit.
+            // Step back so the re-visit lands on this same node group instead of skipping the next one.
+            if (RouteIndex > 0)
+                RouteIndex -= 1;
+
+            P.taskManager.EnqueueMulti(
+                new(() => WaitForNodeExit(), "Hidden GP wait: leaving node"),
+                new(() => WaitForHiddenGp(needGp, nodeKind), "Hidden GP wait: waiting for GP"),
+                new(() => InteractWithNode(nodeId), "Hidden GP wait: re-interacting with node"));
+
             return true;
+        }
+
+        private static unsafe bool WaitForNodeExit()
+        {
+            if (!Svc.Condition[ConditionFlag.Gathering])
+                return true;
+
+            // Close request got eaten (throttle/transition), try again
+            if (GenericHelpers.TryGetAddonMaster<Utilities.ExtraAddons.Gathering>(out var gather) && gather.IsAddonReady)
+                Ecom_Handler.CloseWindow(gather.Base);
+
+            return false;
+        }
+
+        private static bool WaitForHiddenGp(float needGp, GatherNodeKind nodeKind)
+        {
+            // Max GP can drop (gear swap), don't wait for something we'll never reach
+            var target = Math.Min(needGp, Utils.MaxGp());
+
+            if (Utils.GetGp() >= target)
+            {
+                Gather_Helper.HiddenRevealWait = null;
+                IceLogging.Debug($"GP is back up to {Utils.GetGp()}, going back into the node", "Gather Route: Hidden GP wait");
+                return true;
+            }
+
+            // Same cordial rules as walking up to a node
+            GatherCommon.UseCordial(nodeKind);
+
+            if (EzThrottler.Throttle("Hidden GP wait log", 5000))
+                IceLogging.Debug($"Waiting for GP for the hidden skill: {Utils.GetGp()}/{target}", "Gather Route: Hidden GP wait");
+
+            return false;
         }
 
         private static unsafe void UseHiddenSkill()
