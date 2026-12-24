@@ -416,6 +416,11 @@ namespace GatherChill.Ui.RouteWindowTabs
                 editorNode.RequiresFlying = fly;
             }
 
+            Fan_Compare.DrawOptions();
+            // Otherwise a failed generate looks like the button did nothing
+            if (_fanGenStatus.Length > 0)
+                ImGui.TextWrapped(_fanGenStatus);
+
             #region Gathering Fan Info
 
             ImGui.Separator();
@@ -464,7 +469,7 @@ namespace GatherChill.Ui.RouteWindowTabs
 
             using (var disabled = ImRaii.Disabled(_isGeneratingFan || !ImGui.IsKeyDown(ImGuiKey.LeftShift)))
             {
-                if (ImGui.Button("Generate Fan from Navmesh"))
+                if (ImGui.Button("Generate Fan"))
                 {
                     _ = GenerateFanForNode(editorNode);
                 }
@@ -476,7 +481,7 @@ namespace GatherChill.Ui.RouteWindowTabs
                 var randomPos = NodeLocationExtensions.GetRandomGatherPosition(editorNode, Player.Position);
                 IceLogging.Verbose($"Node Position: {randomPos:N2}", "Route Editor");
 
-                P.navmesh.PathfindAndMoveTo(randomPos, true);
+                TravelUtil.MoveOnce(randomPos, true);
             }
             ImGui.SameLine();
             if (ImGuiEx.IconButton(FontAwesomeIcon.Running, "Pathfind Fly: Ground"))
@@ -484,7 +489,7 @@ namespace GatherChill.Ui.RouteWindowTabs
                 var randomPos = NodeLocationExtensions.GetRandomGatherPosition(editorNode, Player.Position);
                 IceLogging.Verbose($"Node Position: {randomPos:N2}", "Route Editor");
 
-                P.navmesh.PathfindAndMoveTo(randomPos, false);
+                TravelUtil.MoveOnce(randomPos, false);
             }
 
             ImGui.SameLine();
@@ -555,7 +560,7 @@ namespace GatherChill.Ui.RouteWindowTabs
 
             using (var disabled = ImRaii.Disabled(_isGeneratingFan || !ImGui.IsKeyDown(ImGuiKey.LeftShift)))
             {
-                if (ImGui.Button("Generate Fan from Navmesh"))
+                if (ImGui.Button("Generate Fan"))
                 {
                     _ = GenerateFlightFanForNode(editorNode);
                 }
@@ -565,13 +570,13 @@ namespace GatherChill.Ui.RouteWindowTabs
             if (ImGuiEx.IconButton(FontAwesomeIcon.Feather, "Pathfind Ground: Fly"))
             {
                 var randomPos = NodeLocationExtensions.GetRandomGatherPosition(editorNode, Player.Position);
-                P.navmesh.PathfindAndMoveTo(randomPos, true);
+                TravelUtil.MoveOnce(randomPos, true);
             }
             ImGui.SameLine();
             if (ImGuiEx.IconButton(FontAwesomeIcon.Running, "Pathfind Ground: Ground"))
             {
                 var randomPos = NodeLocationExtensions.GetRandomGatherPosition(editorNode, Player.Position);
-                P.navmesh.PathfindAndMoveTo(randomPos, false);
+                TravelUtil.MoveOnce(randomPos, false);
             }
 
             ImGui.SameLine();
@@ -610,347 +615,50 @@ namespace GatherChill.Ui.RouteWindowTabs
             (route.NodeIds[idxA], route.NodeIds[idxB]) = (route.NodeIds[idxB], route.NodeIds[idxA]);
         }
 
-        private static async Task GenerateFanForNode(NodeLocation route)
+        private static Task GenerateFanForNode(NodeLocation route) =>
+            GenerateFan("Gathering", route, route.Gathering_FanInfo, () => FanSource.GenerateGatheringAsync(route));
+
+        private static Task GenerateFlightFanForNode(NodeLocation route) =>
+            GenerateFan("Flight", route, route.Flight_FanInfo, () => FanSource.GenerateLandingAsync(route));
+
+        private static async Task GenerateFan(string name, NodeLocation route, FanInfo target, Func<Task<FanResult?>> find)
         {
             _isGeneratingFan = true;
             _fanGenStatus = string.Empty;
 
             try
             {
-                Vector3 nodePos = route.Position;
-
-                const float snapToleranceXZ = 0.5f;
-                const float snapToleranceY = 5f;
-                const float testDistanceMin = 1.0f;
-                const float testDistanceMax = 2.4f;
-                const float distanceStep = 0.5f;
-                const int angleSamples = 360;
-
-                var validDistances = new Dictionary<int, List<float>>();
-                var validYHeights = new Dictionary<int, float>();
-
-                await Task.Run(() =>
+                var result = await find();
+                if (result == null)
                 {
-                    for (int angleDeg = 0; angleDeg < angleSamples; angleDeg++)
-                    {
-                        bool allDistancesValid = true;
-                        var distancesForAngle = new List<float>();
-                        float highestY = float.MinValue;
-
-                        for (float dist = testDistanceMin; dist <= testDistanceMax; dist += distanceStep)
-                        {
-                            float standardAngle = 180f - angleDeg;
-                            float rad = standardAngle * (MathF.PI / 180f);
-                            Vector3 candidate = new Vector3(
-                                nodePos.X + dist * MathF.Sin(rad),
-                                nodePos.Y,
-                                nodePos.Z + dist * MathF.Cos(rad)
-                            );
-
-                            var nearest = P.navmesh.NearestPointReachable(candidate, snapToleranceXZ, snapToleranceY);
-                            if (nearest.HasValue)
-                            {
-                                float xzDist = MathF.Sqrt(
-                                    MathF.Pow(nearest.Value.X - candidate.X, 2) +
-                                    MathF.Pow(nearest.Value.Z - candidate.Z, 2)
-                                );
-                                float yDist = MathF.Abs(nearest.Value.Y - candidate.Y);
-
-                                if (xzDist <= snapToleranceXZ && yDist <= snapToleranceY)
-                                {
-                                    distancesForAngle.Add(dist);
-                                    if (nearest.Value.Y > highestY)
-                                        highestY = nearest.Value.Y;
-                                }
-                                else
-                                {
-                                    allDistancesValid = false;
-                                    break;
-                                }
-                            }
-                            else
-                            {
-                                allDistancesValid = false;
-                                break;
-                            }
-                        }
-
-                        if (allDistancesValid && distancesForAngle.Count > 0)
-                        {
-                            validDistances[angleDeg] = distancesForAngle;
-                            validYHeights[angleDeg] = highestY;
-                        }
-                    }
-                });
-
-                if (validDistances.Count == 0)
-                {
-                    _fanGenStatus = "No reachable points found around this node.";
+                    _fanGenStatus = $"{name}: no usable ground found around this node.";
+                    if (C.FanGen_StayLevel)
+                        _fanGenStatus += " Unticking \"Keep fans at node height or below\" may help.";
                     return;
                 }
-
-                bool[] valid = new bool[360];
-                foreach (var kvp in validDistances)
-                    valid[kvp.Key] = true;
-
-                int bestStart = 0, bestLen = 0;
-                int currentStart = 0, currentLen = 0;
-
-                for (int i = 0; i < 720; i++)
-                {
-                    if (valid[i % 360])
-                    {
-                        if (currentLen == 0)
-                            currentStart = i;
-                        currentLen++;
-
-                        if (currentLen > bestLen)
-                        {
-                            bestLen = currentLen;
-                            bestStart = currentStart;
-                        }
-                    }
-                    else
-                    {
-                        currentLen = 0;
-                    }
-
-                    if (currentLen >= 360)
-                        break;
-                }
-
-                if (bestLen == 0)
-                {
-                    _fanGenStatus = "Could not find a contiguous arc of reachable angles.";
-                    return;
-                }
-
-                int ffxivStart = bestStart % 360;
-                int ffxivEnd = (bestStart + bestLen - 1) % 360;
-
-                float allMin = float.MaxValue, allMax = float.MinValue;
-                float arcMaxY = float.MinValue;
-
-                foreach (var kvp in validDistances)
-                {
-                    int normalizedAngle = ((kvp.Key - ffxivStart) % 360 + 360) % 360;
-                    if (normalizedAngle < bestLen)
-                    {
-                        foreach (var d in kvp.Value)
-                        {
-                            if (d < allMin) allMin = d;
-                            if (d > allMax) allMax = d;
-                        }
-                    }
-                }
-
-                foreach (var kvp in validYHeights)
-                {
-                    int normalizedAngle = ((kvp.Key - ffxivStart) % 360 + 360) % 360;
-                    if (normalizedAngle < bestLen && kvp.Value > arcMaxY)
-                        arcMaxY = kvp.Value;
-                }
-
-                float fanHeight = 0f;
-                if (arcMaxY != float.MinValue && arcMaxY > nodePos.Y)
-                    fanHeight = MathF.Round((arcMaxY - nodePos.Y) + 0.2f, 2);
 
                 // Everything after the await above runs on a thread-pool thread; the editor draws and saves
                 // this fan on the game thread, so the result is written there.
+                var fan = result.Fan;
                 await Svc.Framework.RunOnFrameworkThread(() =>
                 {
-                    route.Gathering_FanInfo.Fan_StartAngle = ffxivStart;
-                    route.Gathering_FanInfo.Fan_EndAngle = ffxivEnd;
-                    route.Gathering_FanInfo.Fan_DistanceMin = MathF.Round(allMin, 1);
-                    route.Gathering_FanInfo.Fan_DistanceMax = MathF.Round(allMax, 1);
-                    route.Gathering_FanInfo.Fan_Height = fanHeight;
+                    target.Fan_StartAngle = fan.Fan_StartAngle;
+                    target.Fan_EndAngle = fan.Fan_EndAngle;
+                    target.Fan_DistanceMin = fan.Fan_DistanceMin;
+                    target.Fan_DistanceMax = fan.Fan_DistanceMax;
+                    target.Fan_Height = fan.Fan_Height;
                 });
 
-                _fanGenStatus = $"Generated! Angles: {ffxivStart}→{ffxivEnd} (arc {bestLen}°), Distance: {allMin:F1}→{allMax:F1}, Height: {fanHeight:F2}";
-                IceLogging.Info($"[FanGen] Node {route.Position}: FFXIV {ffxivStart}→{ffxivEnd}, dist {allMin:F1}→{allMax:F1}, height {fanHeight:F2}");
+                var summary = $"{fan.Fan_StartAngle}→{fan.Fan_EndAngle} (arc {result.Arc}°), dist {fan.Fan_DistanceMin:F1}→{fan.Fan_DistanceMax:F1}, height {fan.Fan_Height:F2}";
+                if (!result.Reachable)
+                    summary += ". No path found to it, check it before using it";
+                _fanGenStatus = $"{name} fan generated! {summary}";
+                IceLogging.Info($"[FanGen] {name} {route.Position}: FFXIV {summary}");
             }
             catch (Exception ex)
             {
                 _fanGenStatus = $"Error: {ex.Message}";
-                IceLogging.Error($"[FanGen] Failed: {ex.Message}");
-            }
-            finally
-            {
-                _isGeneratingFan = false;
-            }
-        }
-
-        private static async Task GenerateFlightFanForNode(NodeLocation route)
-        {
-            _isGeneratingFan = true;
-            _fanGenStatus = string.Empty;
-
-            try
-            {
-                // Guard: gathering fan must exist first since we constrain to its arc
-                int gatherStart = (int)route.Gathering_FanInfo.Fan_StartAngle;
-                int gatherEnd = (int)route.Gathering_FanInfo.Fan_EndAngle;
-                int gatherLen = ((gatherEnd - gatherStart) % 360 + 360) % 360 + 1;
-
-                if (gatherLen == 0)
-                {
-                    _fanGenStatus = "Generate the gathering fan first.";
-                    return;
-                }
-
-                Vector3 nodePos = route.Position;
-
-                const float snapToleranceXZ = 0.5f;
-                const float snapToleranceY = 5f;
-                const float landDistanceMin = 2.5f;
-                const float landDistanceMax = 4.0f;
-                const float distanceStep = 0.5f;
-
-                var validDistances = new Dictionary<int, List<float>>();
-                var validYHeights = new Dictionary<int, float>();
-
-                await Task.Run(() =>
-                {
-                    for (int i = 0; i < gatherLen; i++)
-                    {
-                        int angleDeg = (gatherStart + i) % 360;
-                        bool allDistancesValid = true;
-                        var distancesForAngle = new List<float>();
-                        float highestY = float.MinValue;
-
-                        for (float dist = landDistanceMin; dist <= landDistanceMax; dist += distanceStep)
-                        {
-                            float standardAngle = 180f - angleDeg;
-                            float rad = standardAngle * (MathF.PI / 180f);
-                            Vector3 candidate = new Vector3(
-                                nodePos.X + dist * MathF.Sin(rad),
-                                nodePos.Y,
-                                nodePos.Z + dist * MathF.Cos(rad)
-                            );
-
-                            var nearest = P.navmesh.NearestPointReachable(candidate, snapToleranceXZ, snapToleranceY);
-                            if (nearest.HasValue)
-                            {
-                                float xzDist = MathF.Sqrt(
-                                    MathF.Pow(nearest.Value.X - candidate.X, 2) +
-                                    MathF.Pow(nearest.Value.Z - candidate.Z, 2)
-                                );
-                                float yDist = MathF.Abs(nearest.Value.Y - candidate.Y);
-
-                                if (xzDist <= snapToleranceXZ && yDist <= snapToleranceY)
-                                {
-                                    distancesForAngle.Add(dist);
-                                    if (nearest.Value.Y > highestY)
-                                        highestY = nearest.Value.Y;
-                                }
-                                else
-                                {
-                                    allDistancesValid = false;
-                                    break;
-                                }
-                            }
-                            else
-                            {
-                                allDistancesValid = false;
-                                break;
-                            }
-                        }
-
-                        if (allDistancesValid && distancesForAngle.Count > 0)
-                        {
-                            validDistances[angleDeg] = distancesForAngle;
-                            validYHeights[angleDeg] = highestY;
-                        }
-                    }
-                });
-
-                if (validDistances.Count == 0)
-                {
-                    _fanGenStatus = "No reachable flight points found within gathering arc.";
-                    return;
-                }
-
-                // Find largest contiguous sub-arc within the gathering arc bounds
-                // Indexed locally (0..gatherLen-1) so no wraparound needed
-                bool[] valid = new bool[gatherLen];
-                foreach (var kvp in validDistances)
-                {
-                    int localIdx = ((kvp.Key - gatherStart) % 360 + 360) % 360;
-                    if (localIdx < gatherLen)
-                        valid[localIdx] = true;
-                }
-
-                int bestStart = 0, bestLen = 0;
-                int currentStart = 0, currentLen = 0;
-
-                for (int i = 0; i < gatherLen; i++)
-                {
-                    if (valid[i])
-                    {
-                        if (currentLen == 0) currentStart = i;
-                        currentLen++;
-                        if (currentLen > bestLen) { bestLen = currentLen; bestStart = currentStart; }
-                    }
-                    else
-                    {
-                        currentLen = 0;
-                    }
-                }
-
-                if (bestLen == 0)
-                {
-                    _fanGenStatus = "Could not find a contiguous flight arc within gathering bounds.";
-                    return;
-                }
-
-                int ffxivStart = (gatherStart + bestStart) % 360;
-                int ffxivEnd = (gatherStart + bestStart + bestLen - 1) % 360;
-
-                float allMin = float.MaxValue, allMax = float.MinValue;
-                float arcMaxY = float.MinValue;
-
-                foreach (var kvp in validDistances)
-                {
-                    int localIdx = ((kvp.Key - gatherStart) % 360 + 360) % 360;
-                    if (localIdx >= bestStart && localIdx < bestStart + bestLen)
-                    {
-                        foreach (var d in kvp.Value)
-                        {
-                            if (d < allMin) allMin = d;
-                            if (d > allMax) allMax = d;
-                        }
-                    }
-                }
-
-                foreach (var kvp in validYHeights)
-                {
-                    int localIdx = ((kvp.Key - gatherStart) % 360 + 360) % 360;
-                    if (localIdx >= bestStart && localIdx < bestStart + bestLen && kvp.Value > arcMaxY)
-                        arcMaxY = kvp.Value;
-                }
-
-                float fanHeight = 0f;
-                if (arcMaxY != float.MinValue && arcMaxY > nodePos.Y)
-                    fanHeight = MathF.Round((arcMaxY - nodePos.Y) + 0.2f, 2);
-
-                // Everything after the await above runs on a thread-pool thread; the editor draws and saves
-                // this fan on the game thread, so the result is written there.
-                await Svc.Framework.RunOnFrameworkThread(() =>
-                {
-                    route.Flight_FanInfo.Fan_StartAngle = ffxivStart;
-                    route.Flight_FanInfo.Fan_EndAngle = ffxivEnd;
-                    route.Flight_FanInfo.Fan_DistanceMin = MathF.Round(allMin, 1);
-                    route.Flight_FanInfo.Fan_DistanceMax = MathF.Round(allMax, 1);
-                    route.Flight_FanInfo.Fan_Height = fanHeight;
-                });
-
-                _fanGenStatus = $"Flight fan generated! Angles: {ffxivStart}→{ffxivEnd} (arc {bestLen}°), Distance: {allMin:F1}→{allMax:F1}, Height: {fanHeight:F2}";
-                IceLogging.Info($"[FanGen] Flight {route.Position}: FFXIV {ffxivStart}→{ffxivEnd}, dist {allMin:F1}→{allMax:F1}, height {fanHeight:F2}");
-            }
-            catch (Exception ex)
-            {
-                _fanGenStatus = $"Error: {ex.Message}";
-                IceLogging.Error($"[FanGen] Flight failed: {ex.Message}");
+                IceLogging.Error($"[FanGen] {name} failed: {ex.Message}");
             }
             finally
             {

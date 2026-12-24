@@ -12,6 +12,7 @@ using GatherChill.Ui.Windows;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Replay;
 using GatherChill.Utilities.Tools;
+using GatherChill.Utilities.Traveling;
 using GatherChill.Utilities.Utility;
 using ECommons.Logging;
 using Pictomancy;
@@ -45,6 +46,7 @@ public sealed class GatherChill : IDalamudPlugin
     // Internal IPC's that I use for... well plugins. 
     internal LifestreamIPC lifestream;
     internal NavmeshIPC navmesh;
+    internal MappingTheRealmIPC mappingTheRealm;
     internal PandoraIPC pandora;
     internal StylistIPC stylist;
 
@@ -84,6 +86,7 @@ public sealed class GatherChill : IDalamudPlugin
         navTask = new(TaskConfig);
         lifestream = new();
         navmesh = new();
+        mappingTheRealm = new();
         pandora = new();
         stylist = new();
 
@@ -232,6 +235,7 @@ public sealed class GatherChill : IDalamudPlugin
             Safe(() => Svc.PluginInterface.UiBuilder.OpenMainUi -= OpenMainUi);
             Safe(() => Svc.PluginInterface.UiBuilder.OpenConfigUi -= OpenConfigUi);
         }
+        Safe(TravelUtil.StopRoute);
         Safe(Task_ManualGather.Unregister);
         Safe(() => ReplayRecorder.EndSession("Plugin unloaded", sync: true));
         // Don't lose positions the node recorder picked up since the last auto-save

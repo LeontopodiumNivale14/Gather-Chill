@@ -106,6 +106,12 @@ public static partial class TravelUtil
     // - - - - Task for the above ^ Because I can't be bothered to throw this in a region - - - - //
     public static bool Task_GroundTo(Vector3 pos, bool waitForBusy = true, float distance = 2.0f, bool stayMounted = false)
     {
+        if (UseMappingTheRealm)
+            return MoveTo_MappingTheRealm(pos, false, waitForBusy, distance);
+
+        // MappingTheRealm got unloaded mid-route: forget that route and let navmesh take over
+        StopRoute();
+
         const string tag = "Navmesh: Ground -> Destination";
         Vector2 v2Pos = new(pos.X, pos.Z);
 
@@ -192,6 +198,11 @@ public static partial class TravelUtil
     }
     public static bool Task_FlyTo(Vector3 pos, bool waitForBusy = true, float distance = 2.0f, bool stayMounted = false)
     {
+        if (UseMappingTheRealm)
+            return FlyTo_MappingTheRealm(pos, waitForBusy, distance, stayMounted);
+
+        StopRoute();
+
         if (MountBlacklist)
         {
             if (P.navmesh.IsRunning())
@@ -297,6 +308,11 @@ public static partial class TravelUtil
     }
     public static bool Task_SwimTo(Vector3 pos, bool waitForBusy = true, float distance = 2.0f, bool stayMounted = false)
     {
+        if (UseMappingTheRealm)
+            return MoveTo_MappingTheRealm(pos, true, waitForBusy, distance);
+
+        StopRoute();
+
         const string tag = "Navmesh: Ground -> Destination";
         Vector2 v2Pos = new(pos.X, pos.Z);
 
@@ -384,6 +400,11 @@ public static partial class TravelUtil
     public static bool Task_MoveCloser(Vector3 pos, float distance = 3.4f)
     {
         string tag = "Task: Move Closer Check";
+
+        if (UseMappingTheRealm)
+            return MoveNear_MappingTheRealm(pos, distance, true, tag);
+
+        StopRoute();
         var currentDistance = Player.DistanceTo(pos);
 
         if (P.navmesh.IsRunning())
@@ -456,7 +477,7 @@ public static partial class TravelUtil
         }
 
         // Jump didn't help (or we're flying): stop navmesh so the caller can re-path
-        P.navmesh.PathStop();
+        StopMoving();
         _stuckAttempts = 0;
         return true;
     }

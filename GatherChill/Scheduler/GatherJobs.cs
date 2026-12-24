@@ -245,6 +245,7 @@ internal static class GatherJobs
             return false;
 
         return !IsBusy(NavmeshIPC.Name, "Path.IsRunning", "Nav.PathfindInProgress")
+            && !IsBusy(MappingTheRealmIPC.Name, "IsPathing")
             && !IsBusy(LifestreamIPC.Name, "IsBusy");
     }
 

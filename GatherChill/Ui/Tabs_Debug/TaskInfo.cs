@@ -1,5 +1,6 @@
 ﻿using GatherChill.Scheduler;
 using GatherChill.Scheduler.Tasks;
+using GatherChill.Utilities.Traveling;
 using GatherChill.Utilities.Utility;
 using System;
 using System.Collections.Generic;
@@ -23,6 +24,7 @@ internal class TaskInfo
         {
             P.taskManager.Abort();
             P.navTask.Abort();
+            TravelUtil.StopMoving();
         }
 
         ImGui.Separator();

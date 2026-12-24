@@ -5,6 +5,7 @@ using GatherChill.Scheduler.Tasks;
 using GatherChill.Utilities;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Replay;
+using GatherChill.Utilities.Traveling;
 using GatherChill.Utilities.Utility;
 
 namespace GatherChill.Scheduler
@@ -33,7 +34,8 @@ namespace GatherChill.Scheduler
             Gather_Helper.State = IceState.Idle;
             P.taskManager.Abort();
             P.navTask.Abort();
-            P.navmesh.Stop();
+            TravelUtil.StopMoving();
+            TravelUtil.ZoneTravelGaveUpOn = 0;
 
             Gather_Helper.GatherRoute = new() { itemId = 0, routeId = 0 };
             Gather_Helper.ClearTargeting();
@@ -136,9 +138,7 @@ namespace GatherChill.Scheduler
 
             P.taskManager.Abort();
             P.navTask.Abort();
-
-            if (P.navmesh.IsRunning())
-                P.navmesh.Stop();
+            TravelUtil.StopMoving();
         }
     }
 }

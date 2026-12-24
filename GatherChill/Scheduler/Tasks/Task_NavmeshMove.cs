@@ -64,6 +64,18 @@ namespace GatherChill.Scheduler.Tasks
         {
             const string tag = "Navmesh: Ground Move";
 
+            if (TravelUtil.MovesWithMappingTheRealm)
+            {
+                if (Player.DistanceTo(aetheryte) <= distance)
+                {
+                    TravelUtil.StopRoute();
+                    return true;
+                }
+
+                TravelUtil.MoveNear(aetheryte, false, distance);
+                return false;
+            }
+
             if (!P.navmesh.Installed)
             {
                 IceLogging.Info("We seem to be missing navmesh... so we're just going to exit here", tag);
@@ -163,8 +175,7 @@ namespace GatherChill.Scheduler.Tasks
             var entry = Svc.Objects.FirstOrDefault(x => x.BaseId == EntryObjectId);
             if (entry != null && Player.DistanceTo(entry) <= interactDistance)
             {
-                if (P.navmesh.IsRunning())
-                    P.navmesh.PathStop();
+                TravelUtil.StopMoving();
 
                 if (Player.Mounted)
                 {
@@ -182,14 +193,7 @@ namespace GatherChill.Scheduler.Tasks
                 return false;
             }
 
-            if (!P.navmesh.IsReady() || P.navmesh.IsRunning())
-                return false;
-
-            if (EzThrottler.Throttle("Moving to Elysion entry", 1000))
-            {
-                IceLogging.Verbose("Moving to the Elysion entry", tag);
-                P.navmesh.PathfindAndMoveCloseTo(entry?.Position ?? standPos, true, interactDistance - 1);
-            }
+            TravelUtil.MoveNear(entry?.Position ?? standPos, true, interactDistance - 1);
             return false;
         }
 
@@ -301,6 +305,8 @@ namespace GatherChill.Scheduler.Tasks
 
                     if (aethernet != null && Player.DistanceTo(aethernet) <= 11)
                     {
+                        TravelUtil.StopRoute();
+
                         if (Player.Mounted || Player.IsJumping)
                         {
                             Utils.Dismount();
@@ -325,10 +331,8 @@ namespace GatherChill.Scheduler.Tasks
                                 IceLogging.Debug($"{Player.DistanceTo(aethernet)} <= {interactDistance}", tag);
                             }
                         }
-                        if (!P.navmesh.IsRunning() && !Player.IsBusy)
-                        {
-                            P.navmesh.PathfindAndMoveCloseTo(aethernet.Position, false, interactDistance);
-                        }
+                        if (aethernet != null && !Player.IsBusy)
+                            TravelUtil.MoveNear(aethernet.Position, false, interactDistance);
                     }
                 }
             }

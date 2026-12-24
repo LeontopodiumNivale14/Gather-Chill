@@ -27,6 +27,7 @@ namespace GatherChill.Scheduler.Tasks
                 {
                     IceLogging.Debug("We've reached our area, continuing to gather now (or atleast travel to)", tag);
                     // We're currently in the correct territory, no need to teleport
+                    TravelUtil.ZoneTravelGaveUpOn = 0;
                     Gather_Helper.State = Enums.IceState.Gather;
                     return true;
                 }
@@ -37,6 +38,15 @@ namespace GatherChill.Scheduler.Tasks
                         if (EzThrottler.Throttle("Closing Gathering Addon"))
                             IceLogging.Debug("Closing the gathering addon cause we need to teleport", tag);
                         Ecom_Handler.CloseWindow(gatherItem.Base);
+                    }
+                    else if (TravelUtil.CanTravelToZone(routeInfo.TerritoryId))
+                    {
+                        var firstNode = P.routeEditor.GetNodes(routeInfo).FirstOrDefault(x => x.Locations.Count > 0);
+                        Vector3? headFor = firstNode?.Locations[0].Position;
+
+                        IceLogging.Debug($"Letting MappingTheRealm take us to zone {routeInfo.TerritoryId}", tag);
+                        P.navTask.Enqueue(() => TravelUtil.Task_TravelToZone(routeInfo.TerritoryId, headFor), $"Traveling to zone {routeInfo.TerritoryId}");
+                        return false;
                     }
                     else
                     {

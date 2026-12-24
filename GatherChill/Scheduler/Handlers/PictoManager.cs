@@ -3,6 +3,7 @@ using ECommons.GameHelpers;
 using ECommons.Throttlers;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
 using GatherChill.GatheringInfo;
+using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Tools;
 using GatherChill.Utilities.Traveling;
 using GatherChill.Utilities.Utility;
@@ -189,6 +190,21 @@ internal static partial class PictoManager
                     Utils.ToUintABGR(fanColor_Flight));
             });
         }
+    }
+    public static void DrawFanOutline(Vector3 nodePos, FanInfo fan, Vector4 color)
+    {
+        var center = nodePos + new Vector3(0, fan.Fan_Height, 0);
+        float arc = ((fan.Fan_EndAngle - fan.Fan_StartAngle) % 360f + 360f) % 360f;
+        int steps = Math.Max(1, (int)(arc / 5f));
+
+        AddDrawCommand(pictoDraw =>
+        {
+            for (int i = 0; i <= steps; i++)
+                pictoDraw.PathLineTo(FanFinder.PointOnFan(center, fan.Fan_StartAngle + arc * i / steps, fan.Fan_DistanceMax));
+            for (int i = steps; i >= 0; i--)
+                pictoDraw.PathLineTo(FanFinder.PointOnFan(center, fan.Fan_StartAngle + arc * i / steps, fan.Fan_DistanceMin));
+            pictoDraw.PathStroke(Utils.ToUintABGR(color), PctStrokeFlags.Closed, 3);
+        });
     }
     public static void DrawSphere(NodeLocation location, Vector3 selectedNode)
     {

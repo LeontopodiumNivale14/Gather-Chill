@@ -7,6 +7,7 @@ using GatherChill.Scheduler;
 using GatherChill.Scheduler.Handlers;
 using GatherChill.Utilities.GatheringHelpers;
 using System.Collections.Generic;
+using GatherChill.Utilities.Traveling;
 
 namespace GatherChill.Ui.RouteWindowTabs
 {
@@ -119,8 +120,11 @@ namespace GatherChill.Ui.RouteWindowTabs
             if (ImGui.Button("Stop Current"))
                 SchedulerMain.DisablePlugin();
             ImGui.SameLine();
-            if (ImGui.Button("Stop Navmesh"))
-                P.navmesh.PathStop();
+            if (ImGui.Button("Stop Moving"))
+            {
+                TravelUtil.StopRoute();
+                P.navmesh.Stop();
+            }
 
             if (NodeRecorder.IsRecording)
             {
@@ -886,6 +890,7 @@ namespace GatherChill.Ui.RouteWindowTabs
             ImGui.Separator();
             var editorNode = node.Locations[selectedLocationIndex];
             Route_Editor.DrawLocationEditor(editorNode);
+            Fan_Compare.Draw(editorNode, zone.TerritoryId);
             TrackEdits(zone.TerritoryId, editorNode);
         }
 

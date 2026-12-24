@@ -399,7 +399,7 @@ namespace GatherChill.Scheduler.Tasks
                     if (P.navTask.IsBusy)
                     {
                         P.navTask.Abort();
-                        P.navmesh.Stop();
+                        TravelUtil.StopMoving();
                     }
                 }
             }
@@ -434,7 +434,7 @@ namespace GatherChill.Scheduler.Tasks
             }
 
             IceLogging.Debug("We're within range of all nodes, continuing on", tag);
-            P.navmesh.PathStop();
+            TravelUtil.StopMoving();
 
             var validNode = FindValidNode(currentNode.NodeId);
 
@@ -507,8 +507,7 @@ namespace GatherChill.Scheduler.Tasks
                 return false;
             }
 
-            if (P.navmesh.IsRunning())
-                P.navmesh.PathStop();
+            TravelUtil.StopMoving();
 
             // If we're here, that means that we're within load range. 
             var validNode = FindValidNode(currentNode.NodeId);
@@ -629,8 +628,8 @@ namespace GatherChill.Scheduler.Tasks
             if (C.SafetyDelay_Gather && !EzThrottler.Throttle("Safety Throttle", C.Gather_DelayTimer))
                 return false;
 
-            if (P.navmesh.IsRunning() && EzThrottler.Throttle("Stopping navmesh, cause we shouldn't be running"))
-                P.navmesh.PathStop();
+            if (EzThrottler.Throttle("Stopping movement, cause we shouldn't be running"))
+                TravelUtil.StopMoving();
 
             // Progress is locked in by SyncProgress and only holds targeted items.
             // Not tracked (removed from the list mid-run) is treated the same as done.
