@@ -11,5 +11,4 @@ public partial class Config
     public string MountName { get; set; } = string.Empty;
 
     public float GatherFanSectionSize { get; set; } = 45f;
-    public bool AttemptToUnstuck { get; set; } = true;
 }

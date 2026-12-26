@@ -15,7 +15,8 @@ public static partial class TravelUtil
     public static bool MovesWithMappingTheRealm => UseMappingTheRealm;
     private static bool UseMappingTheRealm => P.mappingTheRealm.Installed && P.mappingTheRealm.IsAvailable;
 
-    // Only one route runs at a time, whichever task started it
+    // Only one route runs at a time, whichever task started it.
+    // Getting stuck is MappingTheRealm's job: it re-paths by itself, and cancelling the route would only get in its way.
     private static Task? route;
     private static CancellationTokenSource? routeCancel;
     private static Vector3 routeTarget;
@@ -31,6 +32,7 @@ public static partial class TravelUtil
     public static uint ZoneTravelGaveUpOn { get; set; }
 
     private static CancellationTokenSource? singleMoveCancel;
+    private const int MaxMoveOnceTries = 4;
 
     /// <summary>
     /// One-off move for buttons, outside of the task managers. Replaces whatever move was started this way before.<br></br>
@@ -58,15 +60,30 @@ public static partial class TravelUtil
         const string tag = "MappingTheRealm: Move Once";
         try
         {
-            // A route we just cancelled takes a moment to wind down, and MappingTheRealm refuses a new one until then
-            for (int tick = 0; tick < 120 && P.mappingTheRealm.IsPathing(); tick++)
-                await Svc.Framework.DelayTicks(1, token);
+            for (int attempt = 1; ; attempt++)
+            {
+                // A route that just ended takes a moment to wind down, and MappingTheRealm refuses a new one until then
+                for (int tick = 0; tick < 120 && P.mappingTheRealm.IsPathing(); tick++)
+                    await Svc.Framework.DelayTicks(1, token);
 
-            if (fly && !Svc.Condition[ConditionFlag.Diving])
-                pos = LandingSpot(pos);
+                if (attempt == 1 && fly && !Svc.Condition[ConditionFlag.Diving])
+                    pos = LandingSpot(pos);
 
-            IceLogging.Debug($"{(fly ? "Flying" : "Walking")} to {pos:N2}", tag);
-            await P.mappingTheRealm.MoveToAsync(pos, fly, token);
+                var startedAt = Player.Position;
+                IceLogging.Debug($"{(fly ? "Flying" : "Walking")} to {pos:N2}", tag);
+                try
+                {
+                    await P.mappingTheRealm.MoveToAsync(pos, fly, token);
+                    break;
+                }
+                // A missed jump or drop ends the whole route, but a new one from where we ended up usually works.
+                // If we didn't get anywhere, trying again won't help.
+                catch (InvalidOperationException ex) when (attempt < MaxMoveOnceTries && Vector3.Distance(startedAt, Player.Position) > 1f)
+                {
+                    IceLogging.Warning($"Route ended early, continuing from here (try {attempt} of {MaxMoveOnceTries}): {ex.Message}", tag);
+                }
+            }
+
             IceLogging.Debug("Arrived", tag);
         }
         catch (OperationCanceledException)
@@ -141,7 +158,6 @@ public static partial class TravelUtil
             return false;
 
         IceLogging.Debug($"Starting route to {target:N2}", tag);
-        ResetInfo();
         routeTarget = target;
         routeCancel = new();
         route = start(routeCancel.Token);
@@ -163,18 +179,6 @@ public static partial class TravelUtil
         routeFailures++;
         IceLogging.Warning($"Route to {routeTarget:N2} ended early (attempt {routeFailures}): {finished.Exception?.GetBaseException().Message ?? "cancelled"}", tag);
         return false;
-    }
-
-    private static bool RouteIsStuck()
-    {
-        // Standing still while it works out the path isn't being stuck
-        if (P.mappingTheRealm.IsPathfinding())
-        {
-            ResetInfo();
-            return false;
-        }
-
-        return CheckAndHandleStuck();
     }
 
     /// <summary>Walks to a spot, or swims there when we're underwater.</summary>
@@ -239,9 +243,6 @@ public static partial class TravelUtil
             return true;
         }
 
-        if (RouteIsStuck())
-            return false;
-
         if (currentDistance < C.Mount_DismountDistance && Player.Mounted)
             Utils.Dismount();
 
@@ -286,14 +287,6 @@ public static partial class TravelUtil
                 return false;
             }
 
-            // Same trick as with navmesh: a jump gets us unstuck when flights keep failing
-            if (routeFailures >= 5 && !Svc.Condition[ConditionFlag.InFlight])
-            {
-                JumpAction();
-                routeFailures = 0;
-                return false;
-            }
-
             var target = Svc.Condition[ConditionFlag.Diving] || !P.mappingTheRealm.IsReady() ? pos : LandingSpot(pos);
             if (StartRoute(target, tag, token => P.mappingTheRealm.MoveToAsync(target, true, token)))
                 IceLogging.DestinationLogs.Log(target);
@@ -315,9 +308,6 @@ public static partial class TravelUtil
             flightArrived = true;
             return false;
         }
-
-        if (RouteIsStuck())
-            return false;
 
         // Off the mount: either we've just landed, or something knocked us off and we start over (which mounts us up again)
         if (!Player.Mounted)
@@ -368,8 +358,6 @@ public static partial class TravelUtil
 
         if (route.IsCompleted)
             FinishRoute(tag);
-        else
-            RouteIsStuck();
 
         return false;
     }

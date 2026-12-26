@@ -359,6 +359,46 @@ public static partial class Gather_Util
             },
             RequiredGp = 200,
             RequiredLv = 55,
+        },
+
+        // Sneak + Node Finder Stuff
+        [GatherBuffId.Sneak] = new()
+        {
+            internalName = "Sneak",
+            ClassAction = new()
+            {
+                [Job.MIN] = new() { ActionId = 303, Name = "Sneak" },
+                [Job.BTN] = new() { ActionId = 304, Name = "Sneak"},
+            },
+            RequiredGp = 0,
+            RequiredLv = 8,
+            StatusId = 47,
+        },
+        [GatherBuffId.Prospect] = new()
+        {
+            internalName = "Prospect",
+            ClassAction = new()
+            {
+                [Job.MIN] = new() { ActionId = 227, Name = "Prospect"},
+                [Job.BTN] = new() { ActionId = 210, Name = "Triangulate"},
+            },
+            RequiredGp = 0,
+            RequiredLv = 1,
+            StatusId = 225,
+            StatusId2 = 217,
+        },
+        [GatherBuffId.Truth] = new()
+        {
+            internalName = "Truth of X",
+            ClassAction = new()
+            {
+                [Job.MIN] = new() { ActionId = 238, Name = "Truth of Mountains" },
+                [Job.BTN] = new() { ActionId = 221, Name = "Truth of Forest" },
+            },
+            RequiredGp = 0,
+            RequiredLv = 46,
+            StatusId = 221,
+            StatusId2 = 222,
         }
     };
 }

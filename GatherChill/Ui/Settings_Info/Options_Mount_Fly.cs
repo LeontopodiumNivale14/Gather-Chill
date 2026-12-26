@@ -123,22 +123,6 @@ public static partial class SettingsUi
         }
     };
 
-    private static SettingEntry Attempt_Unstuck = new()
-    {
-        Label = "Unstuck Attempt",
-        Category = MountOption,
-        Keywords = new[] { "Unstuck", "Fly", "Jump", "Attempt" },
-        Draw = () =>
-        {
-            var v = C.AttemptToUnstuck;
-            if (ImGui.Checkbox("Attempt to unstuck if stuck", ref v))
-            {
-                C.AttemptToUnstuck = v;
-                C.Save();
-            }
-        }
-    };
-
     private static Dictionary<uint, string> _availableMounts = new();
     private static string _mountSearchText = "";
     private static int _mountDisplayOffset = 0;

@@ -12,7 +12,6 @@ namespace GatherChill.Utilities.Traveling;
 public static partial class TravelUtil
 {
     private static (uint baseId, bool flyingRequired) LastNode = (0, false);
-    private static int StuckCounter = 0;
 
     public static void Gathering_TravelCheck(NodeLocation node)
     {
@@ -131,12 +130,6 @@ public static partial class TravelUtil
             bool dismountRange = currentDistance < mount_DismountDist;
             bool mountRange = currentDistance > mount_MinDistance;
 
-            if (C.AttemptToUnstuck)
-            {
-                if (CheckAndHandleStuck())
-                    return false;
-            }
-
             if (dismountRange && Player.Mounted)
             {
                 if (EzThrottler.Throttle("Dismounting off the mount"))
@@ -176,8 +169,6 @@ public static partial class TravelUtil
         }
         else if (!P.navmesh.IsRunning())
         {
-            ResetInfo();
-
             if (currentDistance < distance)
             {
                 IceLogging.Verbose("We've met the distance threshold to our destination, continuing on", tag);
@@ -226,12 +217,6 @@ public static partial class TravelUtil
         }
         else if (P.navmesh.IsRunning())
         {
-            if (CheckAndHandleStuck())
-                return false;
-
-            if (StuckCounter != 0)
-                StuckCounter = 0;
-
             if (!mounted)
             {
                 // We should never be not mounting here, so going to just stop the current navmesh and restart it
@@ -257,8 +242,6 @@ public static partial class TravelUtil
         }
         else if (!P.navmesh.IsRunning())
         {
-            ResetInfo();
-
             if (Player.DistanceTo(new Vector2(pos.X, pos.Z)) < distance)
             // if (Player.DistanceTo(pos) < distance)
             {
@@ -274,7 +257,6 @@ public static partial class TravelUtil
                 }
                 else
                 {
-                    ResetInfo();
                     return true;
                 }
             }
@@ -288,15 +270,8 @@ public static partial class TravelUtil
             }
             else
             {
-                if (StuckCounter >= 5)
-                {
-                    JumpAction();
-                    StuckCounter = 0;
-                }
-
                 if (EzThrottler.Throttle("Commence Navmesh Movement"))
                 {
-                    StuckCounter += 1;
                     P.navmesh.SetTolerance(0.25f);
                     IceLogging.DestinationLogs.Log(pos);
                     P.navmesh.PathfindAndMoveTo(pos, true);
@@ -331,12 +306,6 @@ public static partial class TravelUtil
         {
             bool dismountRange = currentDistance < mount_DismountDist;
             bool mountRange = currentDistance > mount_MinDistance;
-
-            if (C.AttemptToUnstuck)
-            {
-                if (CheckAndHandleStuck())
-                    return false;
-            }
 
             if (dismountRange && Player.Mounted)
             {
@@ -377,8 +346,6 @@ public static partial class TravelUtil
         }
         else if (!P.navmesh.IsRunning())
         {
-            ResetInfo();
-
             if (currentDistance < distance)
             {
                 IceLogging.Verbose("We've met the distance threshold to our destination, continuing on", tag);
@@ -426,64 +393,5 @@ public static partial class TravelUtil
         }
 
         return false;
-    }
-
-    private static Vector3 _lastPosition = Vector3.Zero;
-    private static long _lastPositionChangeTick = Environment.TickCount64;
-    private static int _stuckAttempts = 0;
-    private const float STUCK_DISTANCE_THRESHOLD = 0.5f; // Moved less than this = not making progress
-    private const int STUCK_TIME_THRESHOLD = 3000;       // ms before considering stuck
-
-    private static void ResetInfo()
-    {
-        _lastPosition = Player.Position;
-        _lastPositionChangeTick = Environment.TickCount64;
-        _stuckAttempts = 0;
-    }
-
-    private static bool CheckAndHandleStuck()
-    {
-        var currentPos = Player.Position;
-        var now = Environment.TickCount64;
-
-        if (!C.AttemptToUnstuck)
-            return false;
-
-        // Moved farther than the threshold -> not stuck, reset tracking
-        if (Vector3.Distance(currentPos, _lastPosition) > STUCK_DISTANCE_THRESHOLD)
-        {
-            ResetInfo();
-            return false;
-        }
-
-        // Haven't been still long enough yet
-        if (now - _lastPositionChangeTick <= STUCK_TIME_THRESHOLD)
-            return false;
-
-        // Stuck. Only count an attempt when we actually act on it
-        if (!EzThrottler.Throttle("Stuck - handling", 1000))
-            return true;
-
-        _stuckAttempts++;
-        _lastPositionChangeTick = now; // Give the attempt time to work
-
-        // Jumping is useless in flight, so skip straight to stopping the path
-        var isFlying = Svc.Condition[ConditionFlag.InFlight] || Svc.Condition[ConditionFlag.Diving];
-
-        if (_stuckAttempts == 3 && !isFlying)
-        {
-            JumpAction();
-            return true;
-        }
-
-        // Jump didn't help (or we're flying): stop navmesh so the caller can re-path
-        StopMoving();
-        _stuckAttempts = 0;
-        return true;
-    }
-
-    private static unsafe void JumpAction()
-    {
-        ActionManager.Instance()->UseAction(ActionType.GeneralAction, 2);
     }
 }

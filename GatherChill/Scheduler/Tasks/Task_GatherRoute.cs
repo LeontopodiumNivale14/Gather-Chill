@@ -115,6 +115,7 @@ namespace GatherChill.Scheduler.Tasks
                 P.taskManager.EnqueueMulti(
                     new(() => CheckDesynth(), "Checking for desynth items"),
                     new(() => ChangeJob(), "Checking for job change"),
+                    new(() => CheckSearchBuff(), "Checking Search Buff"), 
                     new(() => CheckEquipment(), "Checking for equipment requirement"),
                     new(() => Task_SelfRepair.Enqueue(), "Self Repair Check"),
                     new(() => Task_Spiritbond.Enqueue(), "Spiritbond Check"),
@@ -141,6 +142,39 @@ namespace GatherChill.Scheduler.Tasks
                 return FinishItem(progress?.Mode, tag);
 
             return ReduceForEntry(goalItemId, tag);
+        }
+
+        private static unsafe bool CheckSearchBuff()
+        {
+            string tag = "Search buff";
+
+            var job = Player.Job;
+            var nodeSearch = GathActionDict[GatherBuffId.Prospect];
+            var timedNodes = GathActionDict[GatherBuffId.Truth];
+
+            bool hasNodeSearch = Utils.HasStatusId(nodeSearch.StatusId) || Utils.HasStatusId(nodeSearch.StatusId2);
+            bool hasTimedSearch = Utils.HasStatusId(timedNodes.StatusId) || Utils.HasStatusId(timedNodes.StatusId2);
+
+            if (!hasNodeSearch)
+            {
+                if (EzThrottler.Throttle("Applying status", 2000))
+                {
+                    IceLogging.Verbose("Applying search buff", tag);
+                    ActionManager.Instance()->UseAction(ActionType.Action, nodeSearch.ClassAction[job].ActionId);
+                }
+                return false;
+            }
+            if (!hasTimedSearch && Player.GetLevel(job) >= timedNodes.RequiredLv)
+            {
+                if (EzThrottler.Throttle("Applying status", 2000))
+                {
+                    IceLogging.Verbose("Applying timed buff", tag);
+                    ActionManager.Instance()->UseAction(ActionType.Action, timedNodes.ClassAction[job].ActionId);
+                }
+                return false;
+            }
+
+            return true;
         }
 
         /// <summary>

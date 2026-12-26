@@ -101,6 +101,12 @@ namespace GatherChill.Ui.Windows
                 Label = "Route Editor",
                 Draw = () => RouteEditor.Draw(),
             };
+            Tabs[WindowSelection.Integrations] = new()
+            {
+                Icon = FontAwesomeIcon.Wrench,
+                Label = "Plugin Requirements",
+                Draw = () => Integrations.Draw(),
+            };
             Tabs[WindowSelection.Logs] = new()
             {
                 Icon = FontAwesomeIcon.Clipboard,

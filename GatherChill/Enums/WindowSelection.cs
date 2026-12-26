@@ -12,6 +12,7 @@ public enum WindowSelection
 
     Settings = 25,
     Gatherbuffs = 26,
+    Integrations = 27,
 
     GatherLog = 50,
     RouteEditor = 51,

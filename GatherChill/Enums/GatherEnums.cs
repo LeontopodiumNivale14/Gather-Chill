@@ -31,6 +31,11 @@
         Brazen = 104,
         Meticulous = 105,
 
+        // Sneak + Find Gathering Nodes
+        Sneak = 200,
+        Prospect = 201,
+        Truth = 202,
+
         Unknown = 999,
     }
 }
