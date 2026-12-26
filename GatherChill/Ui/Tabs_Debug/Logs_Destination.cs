@@ -1,8 +1,7 @@
-﻿using GatherChill.Gui;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text;
-using static GatherChill.Utilities.Tools.IceLogging;
+using static ChillCore.Logging.IceLogging;
 
 namespace GatherChill.Ui.Tabs_Debug
 {

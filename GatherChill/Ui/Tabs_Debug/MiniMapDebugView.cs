@@ -1,5 +1,4 @@
 ﻿using FFXIVClientStructs.FFXIV.Client.UI.Agent;
-using GatherChill.Gui;
 using System;
 using System.Collections.Generic;
 using System.Text;

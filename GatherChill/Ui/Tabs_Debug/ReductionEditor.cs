@@ -1,6 +1,5 @@
 ﻿using Dalamud.Interface.Utility.Raii;
 using GatherChill.Enums;
-using GatherChill.Gui;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Tools;
 using System.Collections.Generic;

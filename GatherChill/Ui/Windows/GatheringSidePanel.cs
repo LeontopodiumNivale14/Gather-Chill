@@ -2,7 +2,6 @@
 using Dalamud.Interface.Utility.Raii;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using GatherChill.Enums;
-using GatherChill.Gui;
 using GatherChill.Scheduler;
 using GatherChill.Scheduler.Tasks;
 using GatherChill.Ui.Tabs_MainWindow;

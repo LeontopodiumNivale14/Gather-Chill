@@ -1,4 +1,6 @@
-﻿using ECommons.Automation.NeoTaskManager;
+﻿using ChillCore;
+using ChillCore.Gui;
+using ECommons.Automation.NeoTaskManager;
 using ECommons.Configuration;
 using ECommons.GameHelpers;
 using GatherChill.ConfigFiles;
@@ -60,6 +62,7 @@ public sealed class GatherChill : IDalamudPlugin
     {
         P = this;
         ECommonsMain.Init(pi, P, ECommons.Module.DalamudReflector, ECommons.Module.ObjectFunctions);
+        ChillCoreMain.Init(pi);
         new ECommons.Schedulers.TickScheduler(Load);
         PctService.Initialize(pi);
     }
@@ -75,6 +78,7 @@ public sealed class GatherChill : IDalamudPlugin
     {
         EzConfig.Migrate<Config>();
         config = EzConfig.Init<Config>();
+        IceUi.Init(C, C.SaveDebounced);
         // Serialize on the calling (game) thread, write the file on a background thread
         EzConfig.UseDefaultAsyncSave = true;
         if (C.User_AutoProfile.Migrate())
@@ -192,7 +196,7 @@ public sealed class GatherChill : IDalamudPlugin
     private void OnLogout(int type, int code) => Utils.ResetMapTimer();
 
     private void OpenMainUi() => mainWindow.IsOpen = true;
-    private void OpenConfigUi() => debugWindow.IsOpen = true;
+    private void OpenConfigUi() => mainWindow.OpenTab(Enums.WindowSelection.Settings);
 
     private void Tick(object _)
     {
@@ -244,6 +248,7 @@ public sealed class GatherChill : IDalamudPlugin
             if (IsReady && C.AutoSaveRecordedNodes && routeEditor.DirtyCount > 0)
                 routeEditor.SaveDirtyTerritories(C.NodeSaveLocation);
         });
+        Safe(ChillCoreMain.Dispose);
         ECommonsMain.Dispose();
         Safe(TextAdvancedManager.UnlockTA);
         Safe(YesAlreadyManager.Unlock);
@@ -269,7 +274,7 @@ public sealed class GatherChill : IDalamudPlugin
         }
         else if (firstArg.ToLower() == "s" || firstArg.ToLower() == "settings")
         {
-            settingWindow.IsOpen = true;
+            mainWindow.OpenTab(Enums.WindowSelection.Settings);
             return;
         }
         else if (firstArg.ToLower() == "r" || firstArg.ToLower() == "routes")

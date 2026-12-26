@@ -1,8 +1,8 @@
-﻿using Dalamud.Interface.Utility;
+﻿using ChillCore.Gui.Settings;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using ECommons.ExcelServices;
 using GatherChill.Enums;
-using GatherChill.Gui;
 using GatherChill.Utilities.GatheringHelpers;
 using System;
 using System.Collections.Generic;

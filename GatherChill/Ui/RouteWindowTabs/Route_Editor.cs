@@ -5,7 +5,6 @@ using ECommons.GameHelpers;
 using ECommons.Throttlers;
 using GatherChill.Enums;
 using GatherChill.GatheringInfo;
-using GatherChill.Gui;
 using GatherChill.Scheduler;
 using GatherChill.Scheduler.Handlers;
 using GatherChill.Utilities.GatheringHelpers;

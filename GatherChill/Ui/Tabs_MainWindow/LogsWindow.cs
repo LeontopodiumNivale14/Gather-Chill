@@ -1,5 +1,4 @@
 ﻿using Dalamud.Interface.Utility.Raii;
-using GatherChill.Gui;
 using GatherChill.Ui.Tabs_Debug;
 using GatherChill.Ui.Windows;
 using System;
@@ -16,7 +15,7 @@ namespace GatherChill.Ui.Tabs_MainWindow
 
         public static void Draw()
         {
-            using var colors = ImGui_Ice.PushChildBG();
+            using var colors = Theme_Colors.PushChildBg();
             using (var child = ImRaii.Child("Logs Window Container", default, true))
             {
                 if (!child.Success)

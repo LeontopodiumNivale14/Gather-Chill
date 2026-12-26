@@ -2,7 +2,6 @@
 using ECommons.GameHelpers;
 using ECommons.Throttlers;
 using FFXIVClientStructs.FFXIV.Client.Game;
-using GatherChill.Gui;
 using GatherChill.Ui.Tables;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.GatheringHelpers.GatherListUtils;
@@ -29,7 +28,7 @@ namespace GatherChill.Ui.Tabs_MainWindow
                 if (!child.Success)
                     return;
 
-                using var colors = ImGui_Ice.PushChildBG();
+                using var colors = Theme_Colors.PushChildBg();
                 ItemProgressWindow();
                 GatherableItemTable();
             }
@@ -53,7 +52,7 @@ namespace GatherChill.Ui.Tabs_MainWindow
                 {
                     ImGui.OpenPopup("Item Filter List");
                 }
-                ImGui_Ice.Draw_XPBar(CurrentlyUnlocked, TotalAmount, $"Total Gathered: {CurrentlyUnlocked:N0}");
+                ImGui_Ice.Draw_XPBar(CurrentlyUnlocked, TotalAmount, $"Total Gathered: {CurrentlyUnlocked:N0}", showPercent: true);
 
                 ItemList_Popup();
 

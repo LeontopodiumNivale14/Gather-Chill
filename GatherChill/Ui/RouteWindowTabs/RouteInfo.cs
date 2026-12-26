@@ -2,8 +2,7 @@
 using ECommons.GameHelpers;
 using GatherChill.Enums;
 using GatherChill.GatheringInfo;
-using GatherChill.Gui;
-using GatherChill.Gui.ImGuiTable;
+using ChillCore.Gui.ImGuiTable;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Tools;
 using System.Collections.Generic;

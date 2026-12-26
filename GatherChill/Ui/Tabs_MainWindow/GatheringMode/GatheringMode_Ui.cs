@@ -1,6 +1,5 @@
 ﻿using Dalamud.Interface.Utility.Raii;
 using GatherChill.Enums;
-using GatherChill.Gui;
 
 namespace GatherChill.Ui.Tabs_MainWindow.GatheringMode;
 
@@ -13,7 +12,7 @@ internal partial class GatheringMode_Ui
             if (!child.Success)
                 return;
 
-            using var colors = ImGui_Ice.PushChildBG();
+            using var colors = Theme_Colors.PushChildBg();
 
             var rightColumnAvail = ImGui.GetContentRegionAvail();
             float availWidth = rightColumnAvail.X;

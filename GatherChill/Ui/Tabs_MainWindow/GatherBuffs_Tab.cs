@@ -3,7 +3,6 @@ using Dalamud.Interface.Utility.Raii;
 using ECommons.ExcelServices;
 using ECommons.GameHelpers;
 using GatherChill.Enums;
-using GatherChill.Gui;
 using GatherChill.Ui.Windows;
 using GatherChill.Utilities.GatheringHelpers;
 using Newtonsoft.Json;
@@ -60,7 +59,7 @@ namespace GatherChill.Ui.Tabs_MainWindow
             if (!child.Success)
                 return;
 
-            using var colors = ImGui_Ice.PushChildBG();
+            using var colors = Theme_Colors.PushChildBg();
             var availWidth = ImGui.GetContentRegionAvail().X;
 
             using (var childSelection = ImRaii.Child("Gather Buffs: Selection", new(availWidth, _modeWindow), true))

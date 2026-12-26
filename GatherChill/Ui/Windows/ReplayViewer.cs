@@ -4,7 +4,6 @@ using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using ECommons.ExcelServices;
 using GatherChill.Enums;
-using GatherChill.Gui;
 using GatherChill.Ui.Tabs_MainWindow;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Replay;
@@ -51,7 +50,7 @@ namespace GatherChill.Ui.Windows
         {
             _dialog.Draw();
 
-            using var colors = ImGui_Ice.PushChildBG();
+            using var colors = Theme_Colors.PushChildBg();
 
             DrawToolbar();
             ImGui.Separator();

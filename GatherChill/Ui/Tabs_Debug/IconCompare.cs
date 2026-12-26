@@ -1,5 +1,4 @@
 ﻿using Dalamud.Interface.Textures;
-using GatherChill.Gui;
 using System;
 
 namespace GatherChill.Ui.Tabs_Debug;

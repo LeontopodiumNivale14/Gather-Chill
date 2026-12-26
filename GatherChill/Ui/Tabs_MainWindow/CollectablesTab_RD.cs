@@ -2,7 +2,6 @@ using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using ECommons.ExcelServices;
 using ECommons.GameHelpers;
-using GatherChill.Gui;
 using GatherChill.Utilities.GatheringHelpers.GatherListUtils;
 using Lumina.Excel.Sheets;
 using System.Collections.Generic;
@@ -66,7 +65,7 @@ namespace GatherChill.Ui.Tabs_MainWindow
                 Dirty = true;
             }
 
-            using var colors = ImGui_Ice.PushChildBG();
+            using var colors = Theme_Colors.PushChildBg();
             using var child = ImRaii.Child("Collectables Tab", default, true);
             if (!child.Success)
                 return;

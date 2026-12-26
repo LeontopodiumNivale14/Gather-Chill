@@ -1,8 +1,7 @@
-﻿using Dalamud.Interface.ImGuiFileDialog;
-using Dalamud.Interface.Utility.Raii;
+﻿using ChillCore.Gui.Settings;
+using Dalamud.Interface.ImGuiFileDialog;
 using ECommons.GameHelpers;
 using GatherChill.ConfigFiles;
-using GatherChill.Gui;
 using GatherChill.Utilities.Utility;
 using System;
 using System.Collections.Generic;
@@ -13,18 +12,6 @@ namespace GatherChill.Ui.Settings_Info;
 
 public static partial class SettingsUi
 {
-    public sealed class SettingEntry
-    {
-        public required string Label;
-        public required string Category;
-        public string[] Keywords = Array.Empty<string>();
-        public required Action Draw;
-
-        // Precomputed lowercase haystack so filtering isn't re-concatenating strings every frame.
-        public string SearchHaystack => _haystack ??= string.Join(' ', new[] { Label, Category }.Concat(Keywords)).ToLowerInvariant();
-        private string? _haystack;
-    }
-
     // ---- Character context ----------------------------------------------------
 
     // null = use the logged-in character. Set this later if you add a character picker.
@@ -39,38 +26,12 @@ public static partial class SettingsUi
         _character = C.GetOrCreateCharacterInfo(cid); // swap C for your config instance
     }
 
-    /// <summary>
-    /// Builds a SettingEntry whose Draw receives the active character's info.
-    /// Shows a disabled message instead when no character is available.
-    /// </summary>
-    private static SettingEntry CharacterEntry(
-        string label,
-        string category,
-        Action<Config.CharacterInformation> draw,
-        string[]? keywords = null)
-    {
-        return new SettingEntry
-        {
-            Label = label,
-            Category = category,
-            Keywords = keywords ?? Array.Empty<string>(),
-            Draw = () =>
-            {
-                if (_character == null)
-                {
-                    ImGui.BeginDisabled();
-                    ImGui.TextUnformatted($"{label} (log in to a character to edit)");
-                    ImGui.EndDisabled();
-                    return;
-                }
+    // Same as a normal SettingEntry, but it gets the active character's info. Just shows a greyed out line if nobody is logged in
+    private static SettingEntry CharacterEntry(string label, string category, Action<Config.CharacterInformation> draw, string[]? keywords = null)
+        => SettingEntry.For(label, category, () => _character, draw, keywords);
 
-                draw(_character);
-            },
-        };
-    }
-
-    public static List<SettingEntry> BuildRegistry() => new()
-    {
+    private static List<SettingEntry> BuildRegistry() =>
+    [
         // Mount, Fly, and Fan Options
         UseMount,
         OptionalFly,
@@ -123,9 +84,8 @@ public static partial class SettingsUi
         StylistEquip,
 
         // Misc
-        ColorTheme,
-        CompactOverlay,
-        CompactSidebar,
+        // (all of the theme / sidebar / animation ones come from ChillCore)
+        .. IceUiSettings.All(MiscOption),
         Overlay_AutoShow,
         Overlay_AutoClose,
         GatherPanel_Show,
@@ -144,14 +104,10 @@ public static partial class SettingsUi
         LoadExternal,
         Node_Recording,
         Route_PictoColors
-    };
+    ];
 
-    private static List<SettingEntry>? _allSettings;
-    private static List<SettingEntry> AllSettings => _allSettings ??= BuildRegistry();
-
-    private static string _searchQuery = string.Empty;
-    private static List<SettingEntry> _filtered = new();
-    private static bool _filterDirty = true;
+    // Only need to make this once, the search + drawing is all handled by ChillCore
+    private static SettingsPanel? _panel;
 
     private static FileDialogManager fileDialogManager = new FileDialogManager();
     private static bool _TestExport = false;
@@ -164,72 +120,9 @@ public static partial class SettingsUi
     {
         ResolveCharacter();
 
-        using var colors = ImGui_Ice.PushChildBG();
-
-        using (ImRaii.Child("Settings Ui: Window", ImGui.GetContentRegionAvail(), true))
-        {
-            DrawSearchBar();
-            ImGui.Separator();
-            ImGui.Spacing();
-
-            if (string.IsNullOrWhiteSpace(_searchQuery))
-            {
-                DrawGrouped(AllSettings);
-            }
-            else
-            {
-                if (_filterDirty)
-                    Refilter();
-
-                if (_filtered.Count == 0)
-                    ImGui.TextDisabled($"No settings match \"{_searchQuery}\".");
-                else
-                    DrawGrouped(_filtered);
-            }
-        }
+        (_panel ??= new SettingsPanel(BuildRegistry(), "Settings Ui: Window")).Draw();
 
         fileDialogManager.Draw();
-    }
-
-    private static void DrawSearchBar()
-    {
-        ImGui.SetNextItemWidth(-1);
-        if (ImGui.InputTextWithHint("##settings-search", "Search settings...", ref _searchQuery, 128))
-            _filterDirty = true;
-
-        if (string.IsNullOrEmpty(_searchQuery))
-            return;
-
-        ImGui.SameLine();
-        if (ImGui.SmallButton("Clear"))
-        {
-            _searchQuery = string.Empty;
-            _filterDirty = true;
-        }
-    }
-
-    private static void Refilter()
-    {
-        var needle = _searchQuery.ToLowerInvariant();
-        _filtered = AllSettings
-            .Where(s => s.SearchHaystack.Contains(needle, StringComparison.Ordinal))
-            .ToList();
-        _filterDirty = false;
-    }
-
-    private static void DrawGrouped(List<SettingEntry> settings)
-    {
-        foreach (var group in settings.GroupBy(s => s.Category))
-        {
-            if (!ImGui.CollapsingHeader(group.Key, ImGuiTreeNodeFlags.DefaultOpen))
-                continue;
-
-            ImGui.Indent();
-            foreach (var entry in group)
-                entry.Draw();
-            ImGui.Unindent();
-            ImGui.Spacing();
-        }
     }
 
     private static void DrawItemEffectTooltip(uint itemId)

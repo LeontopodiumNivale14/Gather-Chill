@@ -1,7 +1,7 @@
-﻿using Dalamud.Interface.Colors;
+﻿using ChillCore.Gui.Settings;
+using Dalamud.Interface.Colors;
 using Dalamud.Interface.Utility;
 using GatherChill.Enums;
-using GatherChill.Gui;
 using GatherChill.Utilities.Utility;
 using System.Collections.Generic;
 using static GatherChill.ConfigFiles.Config;

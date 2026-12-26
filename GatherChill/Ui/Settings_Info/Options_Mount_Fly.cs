@@ -1,5 +1,5 @@
-﻿using FFXIVClientStructs.FFXIV.Client.Game.UI;
-using GatherChill.Gui;
+﻿using ChillCore.Gui.Settings;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using GatherChill.Utilities.Tools;
 using System.Collections.Generic;
 using System.Globalization;

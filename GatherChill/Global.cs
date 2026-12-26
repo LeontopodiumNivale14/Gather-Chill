@@ -21,7 +21,14 @@ global using Dalamud.Game.ClientState.Conditions;
 global using static GatherChill.GatherChill;
 global using static GatherChill.Utilities.Utility.Utils;
 global using static GatherChill.Utilities.GatheringHelpers.Gather_Util;
-global using static GatherChill.Gui.ImGui_Ice;
+
+// Everything that comes from ChillCore. Doing these one at a time instead of the whole namespace,
+// that way it doesn't fight with Ecommons over things like Svc and GenericHelpers while both are still in here
+global using static ChillCore.Gui.IceGui;
+global using GameIcons = ChillCore.Gui.GameIcons;
+global using IceLogging = ChillCore.Logging.IceLogging;
+global using ImGui_Ice = ChillCore.Gui.IceGui;
+global using Theme_Colors = ChillCore.Gui.Theme_Colors;
 
 // tables being used acrossed the plugin
 global using Dalamud.Plugin.Services;

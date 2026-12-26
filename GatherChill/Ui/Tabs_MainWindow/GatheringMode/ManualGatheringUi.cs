@@ -1,6 +1,5 @@
 ﻿using Dalamud.Interface.Utility.Raii;
 using GatherChill.Enums;
-using GatherChill.Gui;
 using GatherChill.Scheduler;
 using GatherChill.Scheduler.Tasks;
 using GatherChill.Ui.Tabs_MainWindow;

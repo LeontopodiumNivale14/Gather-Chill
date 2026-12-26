@@ -2,7 +2,6 @@
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using GatherChill.Enums;
-using GatherChill.Gui;
 using GatherChill.Ui.Tabs_MainWindow;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Replay;

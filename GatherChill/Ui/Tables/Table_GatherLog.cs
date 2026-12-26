@@ -2,8 +2,7 @@
 using Dalamud.Interface.Utility;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using GatherChill.Enums;
-using GatherChill.Gui;
-using GatherChill.Gui.ImGuiTable;
+using ChillCore.Gui.ImGuiTable;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Utility;
 using System.Collections.Generic;

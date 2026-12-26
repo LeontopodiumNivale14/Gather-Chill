@@ -1,5 +1,4 @@
 ﻿using Dalamud.Interface.Utility.Raii;
-using GatherChill.Gui;
 using GatherChill.Ui.RouteWindowTabs;
 
 namespace GatherChill.Ui.Tabs_MainWindow
@@ -17,7 +16,7 @@ namespace GatherChill.Ui.Tabs_MainWindow
 
         public static void Draw()
         {
-            using var colors = ImGui_Ice.PushChildBG();
+            using var colors = Theme_Colors.PushChildBg();
 
             using (var child = ImRaii.Child("Route Editor Tab", default, true))
             {

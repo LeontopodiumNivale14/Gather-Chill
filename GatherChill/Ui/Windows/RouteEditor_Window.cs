@@ -1,5 +1,4 @@
 ﻿using Dalamud.Interface.Utility.Raii;
-using GatherChill.Gui;
 using GatherChill.Ui.RouteWindowTabs;
 
 namespace GatherChill.Ui.Windows
@@ -48,27 +47,12 @@ namespace GatherChill.Ui.Windows
         public override void Draw()
         {
             // Same colours the main window uses for its contents
-            using var colors = ImGui_Ice.PushChildBG();
-            if (C.UseIceTheme)
-            {
-                colors.Push(ImGuiCol.HeaderHovered, Theme_Colors.HeaderHovered);
-                colors.Push(ImGuiCol.HeaderActive, Theme_Colors.HeaderActive);
-                colors.Push(ImGuiCol.Button, Theme_Colors.ButtonBg);
-                colors.Push(ImGuiCol.ButtonHovered, Theme_Colors.ButtonHovered);
-                colors.Push(ImGuiCol.ButtonActive, Theme_Colors.ButtonActive);
-                colors.Push(ImGuiCol.FrameBg, Theme_Colors.FrameBg);
-                colors.Push(ImGuiCol.FrameBgHovered, Theme_Colors.FrameBgHovered);
-                colors.Push(ImGuiCol.FrameBgActive, Theme_Colors.FrameBgActive);
-                colors.Push(ImGuiCol.CheckMark, Theme_Colors.IceBlue);
-                colors.Push(ImGuiCol.Text, Theme_Colors.FrostWhite);
-                colors.Push(ImGuiCol.PopupBg, Theme_Colors.PopupBg);
-                colors.Push(ImGuiCol.Header, Theme_Colors.HeaderBg);
-                colors.Push(ImGuiCol.Tab, Theme_Colors.HeaderBg);
-                colors.Push(ImGuiCol.TabHovered, Theme_Colors.ButtonHovered);
-                colors.Push(ImGuiCol.TabActive, Theme_Colors.ButtonBg);
-            }
+            using var theme = Theme_Colors.PushIceTheme();
 
-            using var style = C.UseIceTheme ? ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, 4.0f) : default;
+            // Tab bar isn't part of the normal theme, so need to do these ones here
+            using var tabColors = ImRaii.PushColor(ImGuiCol.Tab, Theme_Colors.HeaderBg, C.UseIceTheme)
+                .Push(ImGuiCol.TabHovered, Theme_Colors.ButtonHovered, C.UseIceTheme)
+                .Push(ImGuiCol.TabActive, Theme_Colors.ButtonBg, C.UseIceTheme);
 
             // Leaving the editor tab saves the open route (same as leaving the old Route Editor tab)
             if (PreviousTab == tabSelector.Editor && CurrentTab != tabSelector.Editor)

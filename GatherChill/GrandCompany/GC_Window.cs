@@ -2,7 +2,6 @@
 using ECommons.ExcelServices;
 using GatherChill.Enums;
 using GatherChill.GrandCompany.Tasks;
-using GatherChill.Gui;
 using GatherChill.Scheduler;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Utility;

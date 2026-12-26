@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Project Sdk="Dalamud.NET.Sdk/14.0.2">
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
 
   <PropertyGroup>
-    <Version>1.0.0.17</Version>
+    <Version>1.0.0.18</Version>
     <Description>Gathering automation, to the max!.</Description>
     <PackageProjectUrl>https://github.com/goatcorp/GatherChill</PackageProjectUrl>
     <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
@@ -32,6 +32,10 @@
   <ItemGroup>
       <PackageReference Include="ECommons" Version="3.2.1.26" />
       <PackageReference Include="Pictomancy" Version="1.0.10" />
+  </ItemGroup>
+
+  <ItemGroup>
+      <ProjectReference Include="..\ChillCore\ChillCore\ChillCore.csproj" />
   </ItemGroup>
 
   <ItemGroup>

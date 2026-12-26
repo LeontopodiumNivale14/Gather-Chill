@@ -1,7 +1,6 @@
 ﻿using Dalamud.Interface.Utility.Raii;
 using GatherChill.ConfigFiles;
 using GatherChill.Enums;
-using GatherChill.Gui;
 using GatherChill.Scheduler;
 using GatherChill.Ui.Tables;
 using GatherChill.Utilities.GatheringHelpers;

@@ -1,5 +1,4 @@
-﻿using GatherChill.Gui;
-using GatherChill.Ui.Windows;
+﻿using GatherChill.Ui.Windows;
 
 namespace GatherChill.Ui.Tabs_Debug
 {

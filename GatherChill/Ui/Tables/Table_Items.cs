@@ -2,8 +2,7 @@
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using GatherChill.Enums;
-using GatherChill.Gui;
-using GatherChill.Gui.ImGuiTable;
+using ChillCore.Gui.ImGuiTable;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.Tools;
 using GatherChill.Utilities.Utility;

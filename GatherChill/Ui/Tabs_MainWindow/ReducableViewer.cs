@@ -1,5 +1,4 @@
 ﻿using Dalamud.Interface.Utility.Raii;
-using GatherChill.Gui;
 using GatherChill.Utilities.GatheringHelpers;
 
 namespace GatherChill.Ui.Tabs_MainWindow

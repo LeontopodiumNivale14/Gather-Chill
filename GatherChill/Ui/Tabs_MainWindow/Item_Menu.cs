@@ -5,7 +5,6 @@ using ECommons.ExcelServices;
 using ECommons.GameHelpers;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using GatherChill.Enums;
-using GatherChill.Gui;
 using GatherChill.Utilities.GatheringHelpers;
 using GatherChill.Utilities.GatheringHelpers.GatherListUtils;
 using GatherChill.Utilities.Tools;
@@ -79,7 +78,7 @@ namespace GatherChill.Ui.Tabs_MainWindow
             if (!child.Success)
                 return;
 
-            using var colors = ImGui_Ice.PushChildBG();
+            using var colors = Theme_Colors.PushChildBg();
 
             try
             {

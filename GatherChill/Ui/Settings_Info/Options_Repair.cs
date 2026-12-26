@@ -1,5 +1,5 @@
-﻿using Dalamud.Interface.Utility;
-using GatherChill.Gui;
+﻿using ChillCore.Gui.Settings;
+using Dalamud.Interface.Utility;
 using System;
 using System.Collections.Generic;
 using System.Text;

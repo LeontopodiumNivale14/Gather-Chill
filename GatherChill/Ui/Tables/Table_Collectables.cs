@@ -1,4 +1,4 @@
-﻿using GatherChill.Gui.ImGuiTable;
+﻿using ChillCore.Gui.ImGuiTable;
 using System;
 using System.Collections.Generic;
 using System.Text;
